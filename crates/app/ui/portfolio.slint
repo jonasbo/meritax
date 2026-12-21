@@ -1,6 +1,8 @@
 import { Theme } from "theme.slint";
 import { Label, Muted, Button, Card, Kpi, Page, TextField, ErrorText, ErrorBanner } from "widgets.slint";
 import { Table, TableData } from "table.slint";
+import { RegionBar, MonthBar, GrowthCard, RegionRing, CountryBars, MonthBars, AllowanceMeters } from "charts.slint";
+import { TaxData } from "tax.slint";
 
 export struct KpiData {
     label: string,
@@ -9,19 +11,14 @@ export struct KpiData {
     tone: int,
 }
 
-export struct RegionBar {
-    name: string,
-    // 0..1
-    fraction: float,
-    percent: string,
-    value: string,
-}
-
 export global PortfolioData {
     in-out property <string> subtitle;
     in-out property <[KpiData]> kpis;
     in-out property <[RegionBar]> regions;
+    in-out property <[RegionBar]> countries;
+    in-out property <[MonthBar]> months;
     in-out property <string> region-note;
+    in-out property <string> region-total;
     in-out property <TableData> region-table;
     in-out property <bool> region-detail;
     in-out property <TableData> positions;
@@ -86,43 +83,6 @@ component StartForm inherits VerticalLayout {
             text: "Annuleren";
             clicked => { StartData.open = false; }
         }
-    }
-}
-
-component Bar inherits HorizontalLayout {
-    in property <RegionBar> bar;
-    spacing: 12px;
-    Label {
-        width: 170px;
-        text: bar.name;
-        font-size: 13px;
-    }
-    VerticalLayout {
-        alignment: center;
-        horizontal-stretch: 1;
-        Rectangle {
-            height: 10px;
-            border-radius: 5px;
-            background: Theme.chip;
-            Rectangle {
-                x: 0;
-                width: parent.width * clamp(bar.fraction, 0, 1);
-                height: parent.height;
-                border-radius: 5px;
-                background: Theme.accent;
-            }
-        }
-    }
-    Label {
-        width: 60px;
-        text: bar.percent;
-        font-size: 13px;
-        horizontal-alignment: right;
-    }
-    Muted {
-        width: 100px;
-        text: bar.value;
-        horizontal-alignment: right;
     }
 }
 
@@ -193,46 +153,71 @@ component ImportResult inherits Card {
     }
 }
 
-export component PortfolioScreen inherits Page {
-    in property <string> error;
-    if root.error != "": ErrorBanner { text: root.error; }
-    if PortfolioData.price-failures != "": ErrorBanner { text: PortfolioData.price-failures; }
-    if PortfolioData.empty: FirstRun { }
-    if PortfolioData.imported: ImportResult { }
-    if !PortfolioData.empty: Muted { text: PortfolioData.subtitle; wrap: word-wrap; }
-    if !PortfolioData.empty: HorizontalLayout {
-        spacing: 12px;
-        for kpi in PortfolioData.kpis: Kpi {
-            label: kpi.label;
-            value: kpi.value;
-            sub: kpi.sub;
-            tone: kpi.tone;
-            preferred-width: 0px;
-        }
-    }
-    if !PortfolioData.empty: Card {
-        title: "Regioverdeling";
-        note: PortfolioData.region-note;
-        VerticalLayout {
+component RegionCard inherits Card {
+    title: "Regio's";
+    note: PortfolioData.region-note;
+    VerticalLayout {
+        padding-bottom: 10px;
+        if PortfolioData.countries.length == 0: VerticalLayout {
+            alignment: start;
+            vertical-stretch: 1;
             padding: 16px;
-            padding-top: 12px;
-            padding-bottom: 12px;
-            spacing: 8px;
-            for bar in PortfolioData.regions: Bar { bar: bar; }
-            HorizontalLayout {
-                alignment: end;
-                Button {
-                    flat: true;
-                    text: PortfolioData.region-detail ? "▾ per ETF verbergen" : "▸ per ETF tonen";
-                    clicked => { PortfolioData.region-detail = !PortfolioData.region-detail; }
-                }
+            Muted { text: "Nog geen regioverdeling bekend."; }
+        }
+        if PortfolioData.countries.length > 0: RegionRing {
+            vertical-stretch: 1;
+            regions: PortfolioData.regions;
+            total: PortfolioData.region-total;
+        }
+        HorizontalLayout {
+            alignment: end;
+            padding-right: 10px;
+            Button {
+                flat: true;
+                text: PortfolioData.region-detail ? "Per ETF verbergen" : "Per ETF tonen";
+                clicked => { PortfolioData.region-detail = !PortfolioData.region-detail; }
             }
         }
-        if PortfolioData.region-detail: Table { data: PortfolioData.region-table; }
     }
-    if !PortfolioData.empty: Card {
-        title: "Posities (" + PortfolioData.position-count + ")";
-        note: "Klik op ▸ voor de transacties per positie";
+}
+
+component CountryCard inherits Card {
+    title: "Grootste landen";
+    note: "aandeel van de waarde";
+    VerticalLayout {
+        alignment: start;
+        vertical-stretch: 1;
+        CountryBars { bars: PortfolioData.countries; }
+    }
+}
+
+component MonthCard inherits Card {
+    title: "Resultaat per maand";
+    note: "zonder stortingen";
+    MonthBars { months: PortfolioData.months; }
+}
+
+component AllowanceCard inherits Card {
+    title: TaxData.allowance-title;
+    note: "nog te realiseren winst";
+    VerticalLayout {
+        alignment: start;
+        vertical-stretch: 1;
+        AllowanceMeters { people: TaxData.allowances; }
+    }
+}
+
+component RegionTableCard inherits Card {
+    title: "Regio's per ETF";
+    Table { data: PortfolioData.region-table; }
+}
+
+component PositionsCard inherits Card {
+    title: "Posities (" + PortfolioData.position-count + ")";
+    note: "Klik op ▸ voor de transacties per positie";
+    VerticalLayout {
+        alignment: start;
+        vertical-stretch: 1;
         Table {
             data: PortfolioData.positions;
             expandable: true;
@@ -241,4 +226,64 @@ export component PortfolioScreen inherits Page {
             toggle(row) => { PortfolioData.toggle(row); }
         }
     }
+}
+
+export component PortfolioScreen inherits Page {
+    in property <string> error;
+    property <length> gap: 16px;
+    // the right column, where the smaller cards go
+    property <length> side: clamp(root.inner * 0.28, 440px, 680px);
+    property <length> chart-height: max(370px, root.visible-height * 0.33);
+    property <bool> three: !root.wide && root.inner >= 1100px;
+
+    if root.error != "": ErrorBanner { text: root.error; }
+    if PortfolioData.price-failures != "": ErrorBanner { text: PortfolioData.price-failures; }
+    if PortfolioData.empty: FirstRun { }
+    if PortfolioData.imported: ImportResult { }
+    property <int> tiles: root.inner >= 1100px ? 6 : 3;
+    if !PortfolioData.empty: VerticalLayout {
+        spacing: root.gap;
+        for row in 6 / root.tiles: HorizontalLayout {
+            spacing: root.gap;
+            for column in root.tiles: Kpi {
+                property <KpiData> kpi: PortfolioData.kpis[row * root.tiles + column];
+                width: (root.inner - (root.tiles - 1) * root.gap) / root.tiles;
+                label: self.kpi.label;
+                value: self.kpi.value;
+                sub: self.kpi.sub;
+                tone: self.kpi.tone;
+            }
+        }
+    }
+    if !PortfolioData.empty && (root.wide || root.three): HorizontalLayout {
+        spacing: root.gap;
+        height: root.chart-height;
+        GrowthCard { width: root.inner - root.side - root.gap; }
+        RegionCard { width: root.side; }
+    }
+    if !PortfolioData.empty && !root.wide && !root.three: GrowthCard { height: root.chart-height; }
+    if !PortfolioData.empty && !root.wide && !root.three: RegionCard { height: 392px; }
+    if !PortfolioData.empty && PortfolioData.region-detail: RegionTableCard { }
+    if !PortfolioData.empty && root.wide: HorizontalLayout {
+        spacing: root.gap;
+        PositionsCard { width: root.inner - root.side - root.gap; }
+        VerticalLayout {
+            width: root.side;
+            spacing: root.gap;
+            alignment: start;
+            MonthCard { }
+            AllowanceCard { }
+            CountryCard { }
+        }
+    }
+    if !PortfolioData.empty && root.three: HorizontalLayout {
+        spacing: root.gap;
+        MonthCard { width: (root.inner - 2 * root.gap) / 3; }
+        CountryCard { width: (root.inner - 2 * root.gap) / 3; }
+        AllowanceCard { width: (root.inner - 2 * root.gap) / 3; }
+    }
+    if !PortfolioData.empty && !root.wide && !root.three: MonthCard { }
+    if !PortfolioData.empty && !root.wide && !root.three: CountryCard { }
+    if !PortfolioData.empty && !root.wide && !root.three: AllowanceCard { }
+    if !PortfolioData.empty && !root.wide: PositionsCard { }
 }

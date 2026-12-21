@@ -6,7 +6,8 @@ It is a calculation aid, not tax advice.
 
 ## What it does
 
-- Shows positions, unrealised gains, region split and costs.
+- Shows a dashboard with the portfolio's growth, return, monthly results, regions, countries and costs.
+- Lists positions with their unrealised gains, and how much gain is still free of tax this year.
 - Calculates gains with the oldest units sold first, per securities account, and leaves fees out.
 - Values units bought before 2026 at the closing price of 31 December 2025, or at a higher average purchase price for sales until the end of 2030.
 - Applies losses, the yearly exemption and the carried-over exemption per person, and splits joint accounts.
@@ -17,9 +18,13 @@ Bond funds, crypto, options, insurance products and holdings of 20% or more are 
 
 ## Your data
 
-Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. "Koersen bijwerken" sends ticker symbols to Yahoo Finance, and nothing else leaves your computer.
+Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. "Koersen bijwerken" sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices, and nothing else leaves your computer.
 
 This repository is public. Never commit a database or a real `transacties.json`; both are in `.gitignore`, and all sample data is invented.
+
+## The growth chart
+
+The value of each day is the units held times that day's closing price. Without a price from the last week, the last known one is used and the line is dashed. The return is time-weighted, so money added or taken out does not count as gain. Units without a purchase date are counted from 31 December 2025. Yahoo adjusts past prices for share splits, but this app does not track splits.
 
 ## Build
 

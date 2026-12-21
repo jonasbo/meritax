@@ -51,7 +51,7 @@ pub fn balance_cell(balance: Decimal) -> Cell {
 }
 
 pub const YEAR_COLUMNS: [Column; 9] = [
-    text_column("Persoon en jaar", 230.0).stretch(),
+    text_column("Persoon en jaar", 230.0),
     number_column("Meerwaarden", 110.0),
     number_column("Minderwaarden", 110.0),
     number_column("Overgedragen vrijstelling", 160.0),
@@ -110,7 +110,7 @@ pub fn year_table(portfolio: &Portfolio, report: &Report) -> Table {
 
 pub const SALE_COLUMNS: [Column; 7] = [
     text_column("Datum", 120.0),
-    text_column("ETF", 260.0).stretch(),
+    text_column("ETF", 260.0),
     number_column("Aantal", 80.0),
     number_column("Opbrengst", 120.0),
     number_column("Kostprijs", 120.0),

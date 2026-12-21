@@ -4,8 +4,15 @@ use std::collections::HashSet;
 
 use slint::{Model, ModelRc, SharedString, VecModel};
 
-use crate::view::{Cell, Column, Row, Sort, Table, Tone, portfolio::Kpi};
-use crate::{CellData, ColumnData, DetailRow, KpiData, TableData, TableRow};
+use crate::format;
+use crate::view::charts::{Allowance, Growth, Month, Tick, ring};
+use crate::view::portfolio::{Kpi, Region};
+use crate::view::{Cell, Column, Row, Sort, Table, Tone};
+use crate::{
+    AllowanceData, CellData, ChartPoint, ChartTick, ColumnData, DetailRow, GrowthChart, KpiData,
+    MonthBar, RegionBar, TableData, TableRow,
+};
+use rust_decimal::Decimal;
 
 pub fn model<T: Clone + 'static>(items: impl IntoIterator<Item = T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from_iter(items))
@@ -45,7 +52,6 @@ fn column(column: &Column) -> ColumnData {
         width: column.width,
         right: column.right,
         sortable: column.sortable,
-        stretch: column.stretch,
     }
 }
 
@@ -102,6 +108,75 @@ pub fn kpis(kpis: &[Kpi]) -> ModelRc<KpiData> {
         value: k.value.as_str().into(),
         sub: k.sub.as_str().into(),
         tone: tone(k.tone),
+    }))
+}
+
+fn ticks(ticks: &[Tick]) -> ModelRc<ChartTick> {
+    model(ticks.iter().map(|t| ChartTick {
+        at: t.at,
+        label: t.label.as_str().into(),
+    }))
+}
+
+pub fn growth(chart: &Growth) -> GrowthChart {
+    GrowthChart {
+        points: model(chart.points.iter().map(|p| ChartPoint {
+            y: p.y,
+            title: p.title.as_str().into(),
+            value: p.value.as_str().into(),
+            invested: p.invested.as_str().into(),
+            gain: p.gain.as_str().into(),
+            tone: tone(p.tone),
+        })),
+        line: chart.line.as_str().into(),
+        estimated: chart.estimated.as_str().into(),
+        area: chart.area.as_str().into(),
+        invested: chart.invested.as_str().into(),
+        y_ticks: ticks(&chart.y_ticks),
+        x_ticks: ticks(&chart.x_ticks),
+        gain: chart.gain.as_str().into(),
+        percent: chart.percent.as_str().into(),
+        tone: tone(chart.tone),
+        since: chart.since.as_str().into(),
+    }
+}
+
+pub fn months(months: &[Month]) -> ModelRc<MonthBar> {
+    model(months.iter().map(|m| MonthBar {
+        label: m.label.as_str().into(),
+        title: m.title.as_str().into(),
+        value: m.value.as_str().into(),
+        height: m.height,
+        tone: tone(m.tone),
+        estimated: m.estimated,
+    }))
+}
+
+/// Regions or countries, each with its slice of a ring.
+pub fn regions(regions: &[Region]) -> ModelRc<RegionBar> {
+    model(
+        regions
+            .iter()
+            .zip(ring(regions))
+            .map(|(r, slice)| RegionBar {
+                name: r.name.as_str().into(),
+                fraction: f32::try_from(r.pct / Decimal::ONE_HUNDRED).unwrap_or_default(),
+                percent: format::percent(r.pct, 1).into(),
+                value: format!("€ {}", format::number(r.value, 0, 0)).into(),
+                slice: slice.path.into(),
+                from: slice.from,
+                to: slice.to,
+            }),
+    )
+}
+
+pub fn allowances(allowances: &[Allowance]) -> ModelRc<AllowanceData> {
+    model(allowances.iter().map(|a| AllowanceData {
+        name: a.name.as_str().into(),
+        used: a.used,
+        room: a.room.as_str().into(),
+        note: a.note.as_str().into(),
+        tone: tone(a.tone),
     }))
 }
 

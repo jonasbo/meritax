@@ -17,7 +17,11 @@ impl Controller {
         if app.get_refreshing() {
             return;
         }
-        let instruments = self.state().data.portfolio.instruments.clone();
+        let (instruments, since) = {
+            let data = &self.state().data;
+            let first = data.days.first().map_or_else(today, |d| d.date);
+            (data.portfolio.instruments.clone(), first)
+        };
         let (sender, receiver) = mpsc::channel();
         self.state().prices = Some(receiver);
         app.set_refreshing(true);
@@ -27,7 +31,7 @@ impl Controller {
         let weak = ui.as_weak();
         thread::spawn(move || {
             // both only fail once the window is gone
-            let _ = sender.send(fetch_prices(&instruments));
+            let _ = sender.send(fetch_prices(&instruments, since));
             let _ = weak.upgrade_in_event_loop(|ui| ui.global::<AppData>().invoke_prices_ready());
         });
     }
@@ -58,6 +62,7 @@ impl Controller {
         let store = &mut state.store;
         let saved = result.and_then(|refresh| {
             store.save_quotes(&refresh.quotes)?;
+            store.save_closes(&refresh.closes)?;
             if let Some(rate) = refresh.usd_per_eur {
                 store.save_fx_rate(Currency::Usd, today(), rate, "yahoo")?;
             }

@@ -5,7 +5,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::{Result, StoreError};
 
 /// Entry `n` upgrades version `n` to `n + 1`. Never edit a released entry.
-pub(crate) const MIGRATIONS: &[&str] = &[V1];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2];
 
 const V1: &str = "
 CREATE TABLE person (
@@ -94,6 +94,16 @@ CREATE TABLE tax_year (
     carry_cap TEXT NOT NULL
 ) STRICT;
 INSERT INTO tax_year VALUES (2026, '0.1', '10000', '1000', '5000');
+";
+
+/// Daily closing prices, for the growth chart. `price` keeps the quotes as they were fetched.
+const V2: &str = "
+CREATE TABLE price_history (
+    instrument_id INTEGER NOT NULL REFERENCES instrument(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    close_eur TEXT NOT NULL,
+    PRIMARY KEY (instrument_id, date)
+) STRICT, WITHOUT ROWID;
 ";
 
 /// What a database needs before it can be used.

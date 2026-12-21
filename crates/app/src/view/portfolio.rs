@@ -1,10 +1,11 @@
 //! Totals, region split and the positions table.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use meritax_core::*;
 use meritax_store::{Allocation, Quote};
 use rust_decimal::Decimal;
 
+use super::charts::{THIS_YEAR, in_period, signed_eur, signed_percent};
 use super::transactions::{self, DETAIL_COLUMNS, Entry};
 use super::*;
 use crate::admin;
@@ -119,49 +120,125 @@ fn left_out(count: usize, reason: &str) -> String {
     }
 }
 
-pub fn kpis(totals: &Totals) -> Vec<Kpi> {
-    let kpi = |label, value, sub| Kpi {
+/// The tiles above the charts. `days` is the daily series until today, and `priced` the day of
+/// the newest quote.
+pub fn kpis(
+    totals: &Totals,
+    positions: usize,
+    days: &[DayValue],
+    priced: Option<NaiveDate>,
+) -> Vec<Kpi> {
+    let kpi = |label, value, sub: String, tone| Kpi {
         label,
         value,
         sub,
-        tone: Tone::Normal,
+        tone,
     };
+    let or = |note: String, other: String| if note.is_empty() { other } else { note };
     let unpriced = left_out(totals.without_quote, "zonder koers");
     let latent_note = if totals.without_quote + totals.without_tax_cost == 0 {
-        String::new()
+        format!("op {} fiscale aanschafwaarde", format::eur(totals.tax_cost))
     } else {
         "enkel posities met koers en aanschafwaarde".into()
+    };
+
+    let result = |days: &[DayValue]| {
+        let result = performance(days);
+        let total = result.returns.last().copied().unwrap_or_default();
+        (result.gain_eur, total)
+    };
+    // With mostly old prices, a result of one day would be made up.
+    let recent = |d: &DayValue| d.stale_eur * Decimal::TEN <= d.value_eur;
+    let day = priced
+        .and_then(|date| days.iter().position(|d| d.date == date))
+        .filter(|i| *i > 0 && recent(&days[i - 1]) && recent(&days[*i]))
+        .map(|i| (days[i].date, &days[i - 1..=i]));
+    let year = in_period(days, THIS_YEAR);
+    let guess = |days: &[DayValue]| {
+        if days.iter().any(|d| d.estimated) {
+            " · deels geschat"
+        } else {
+            ""
+        }
     };
     vec![
         kpi(
             "Huidige waarde",
             format::eur(totals.value),
-            unpriced.clone(),
+            or(
+                unpriced.clone(),
+                match positions {
+                    1 => "1 positie".into(),
+                    n => format!("{n} posities"),
+                },
+            ),
+            Tone::Normal,
         ),
-        kpi(
-            "Historische aankoopwaarde",
-            format::eur(totals.purchase),
-            left_out(totals.without_purchase, "zonder aankoopprijs"),
-        ),
-        kpi(
-            "Fiscale aanschafwaarde",
-            format::eur(totals.tax_cost),
-            left_out(totals.without_tax_cost, "zonder slotkoers"),
-        ),
-        Kpi {
-            tone: Tone::of(totals.latent),
-            ..kpi(
-                "Latente meerwaarde (fiscaal)",
-                format::eur(totals.latent),
-                latent_note,
+        match day {
+            Some((date, days)) => {
+                let (gain, total) = result(days);
+                let sub = format!(
+                    "{} op {}{}",
+                    signed_percent(total),
+                    format::date(date),
+                    guess(days)
+                );
+                kpi("Dagresultaat", signed_eur(gain), sub, Tone::of(gain))
+            }
+            None => kpi(
+                "Dagresultaat",
+                DASH.into(),
+                "werk de koersen bij".into(),
+                Tone::Normal,
+            ),
+        },
+        match days.last() {
+            Some(last) => {
+                let gain = last.value_eur - last.invested_eur;
+                kpi(
+                    "Totale winst",
+                    signed_eur(gain),
+                    format!(
+                        "op {} netto inleg, zonder kosten",
+                        format::eur(last.invested_eur)
+                    ),
+                    Tone::of(gain),
+                )
+            }
+            None => kpi("Totale winst", DASH.into(), String::new(), Tone::Normal),
+        },
+        if year.len() > 1 {
+            let (gain, total) = result(year);
+            kpi(
+                "Rendement dit jaar",
+                signed_percent(total),
+                format!("{}{}", signed_eur(gain), guess(year)),
+                Tone::of(total),
+            )
+        } else {
+            kpi(
+                "Rendement dit jaar",
+                DASH.into(),
+                String::new(),
+                Tone::Normal,
             )
         },
         kpi(
-            "Gewogen TER",
-            totals
-                .ter
-                .map_or_else(|| DASH.into(), |t| format::percent(t, 3)),
-            unpriced,
+            "Latente meerwaarde (fiscaal)",
+            signed_eur(totals.latent),
+            latent_note,
+            Tone::of(totals.latent),
+        ),
+        kpi(
+            "Fondskosten per jaar",
+            totals.ter.map_or_else(
+                || DASH.into(),
+                |t| format::eur(totals.value * t / Decimal::ONE_HUNDRED),
+            ),
+            totals.ter.map_or_else(String::new, |t| {
+                or(unpriced, format!("gewogen TER {}", format::percent(t, 3)))
+            }),
+            Tone::Normal,
         ),
     ]
 }
@@ -244,7 +321,7 @@ fn largest_countries(allocations: &[Allocation], id: InstrumentId) -> String {
 /// Region split per held ETF.
 pub fn region_table(holdings: &[Holding], allocations: &[Allocation]) -> Table {
     let names = region_names(allocations);
-    let mut columns = vec![text_column("Naam", 240.0).stretch()];
+    let mut columns = vec![text_column("Naam", 240.0)];
     // Titles must be static, so unknown regions share one.
     columns.extend(names.iter().map(|name| {
         let title = REGIONS.iter().find(|r| *r == name).copied();
@@ -288,17 +365,17 @@ pub fn region_table(holdings: &[Holding], allocations: &[Allocation]) -> Table {
 }
 
 pub const COLUMNS: [Column; 11] = [
-    text_column("Naam", 210.0).sortable().stretch(),
-    number_column("Aantal", 75.0).sortable(),
-    number_column("Gem. aankoopkoers", 100.0),
-    number_column("Aankoopwaarde", 120.0).sortable(),
-    number_column("Slotkoers 2025", 95.0),
-    number_column("Fiscale aanschafwaarde", 125.0).sortable(),
-    number_column("Koers", 150.0),
-    number_column("Waarde", 110.0).sortable(),
-    number_column("Gewicht", 85.0).sortable(),
-    number_column("Meerwaarde fiscaal", 115.0).sortable(),
-    number_column("TER", 80.0).sortable(),
+    text_column("Naam", 200.0).sortable(),
+    number_column("Aantal", 65.0).sortable(),
+    number_column("Gem. aankoopkoers", 95.0),
+    number_column("Aankoopwaarde", 110.0).sortable(),
+    number_column("Slotkoers 2025", 85.0),
+    number_column("Fiscale aanschafwaarde", 120.0).sortable(),
+    number_column("Koers", 165.0),
+    number_column("Waarde", 105.0).sortable(),
+    number_column("Gewicht", 88.0).sortable(),
+    number_column("Meerwaarde fiscaal", 110.0).sortable(),
+    number_column("TER", 70.0).sortable(),
 ];
 
 fn sort_key(h: &Holding, column: usize) -> Option<Key> {
@@ -454,7 +531,31 @@ mod tests {
         assert_eq!(t.tax_cost, dec!(1350));
         assert_eq!(t.ter, Some(dec!(0.2)));
         assert_eq!(t.without_quote, 1);
-        assert!(kpis(&t)[0].sub.contains("zonder koers"));
+        assert!(kpis(&t, 2, &[], None)[0].sub.contains("zonder koers"));
+    }
+
+    #[test]
+    fn a_day_result_needs_recent_prices() {
+        let day = |d, value| DayValue {
+            date: fixtures::day(2026, 1, d),
+            value_eur: value,
+            invested_eur: dec!(1000),
+            flow_eur: dec!(0),
+            estimated: false,
+            stale_eur: dec!(0),
+        };
+        let totals = Totals::default();
+        let priced = Some(fixtures::day(2026, 1, 2));
+        let mut days = [day(1, dec!(1000)), day(2, dec!(1010)), day(3, dec!(1010))];
+        let tiles = kpis(&totals, 1, &days, priced);
+        assert_eq!(tiles[1].value, "€ +10,00");
+        assert!(tiles[1].sub.starts_with("+1,00 %"));
+        assert_eq!(tiles[2].value, "€ +10,00");
+        days[0].estimated = true;
+        days[0].stale_eur = dec!(1000);
+        let tiles = kpis(&totals, 1, &days, priced);
+        assert_eq!(tiles[1].value, DASH);
+        assert!(tiles[3].sub.contains("geschat"));
     }
 
     #[test]

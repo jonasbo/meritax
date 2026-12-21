@@ -9,7 +9,7 @@ mod sql;
 mod store;
 
 pub use import::{ImportReport, PositionCheck, import_transacties};
-pub use prices::{PriceError, PriceFailure, PriceRefresh, fetch_prices};
+pub use prices::{Close, PriceError, PriceFailure, PriceRefresh, fetch_prices};
 pub use store::*;
 
 use thiserror::Error;
