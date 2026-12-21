@@ -1,0 +1,63 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p meritax-app
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.4.3 -y --no-progress }
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages.Where({ $_.name -eq 'meritax-app' }).version
+          & $iscc "/DAppVersion=$version" installer\meritax.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Install, start and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:RUNNER_TEMP\meritax-app"
+          $setup = Start-Process dist\meritax-setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$dir" -Wait -PassThru
+          if ($setup.ExitCode) { throw "setup failed: $($setup.ExitCode)" }
+          # Runners have no graphics card.
+          $env:SLINT_BACKEND = 'winit-software'
+          $app = Start-Process "$dir\meritax.exe" -PassThru
+          Start-Sleep 8
+          if ($app.HasExited) { throw "the app stopped: $($app.ExitCode)" }
+          $app.Refresh()
+          if ($app.MainWindowTitle -ne 'meritax') { throw "no window: '$($app.MainWindowTitle)'" }
+          $db = "$env:LOCALAPPDATA\meritax\meritax.db"
+          if (-not (Test-Path $db)) { throw "no database at $db" }
+          Stop-Process $app
+          $app.WaitForExit()
+          Start-Process "$dir\unins000.exe" '/VERYSILENT' -Wait
+          if (-not (Test-Path $db)) { throw 'uninstalling removed the database' }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: meritax-setup
+          path: dist/meritax-setup.exe
+          if-no-files-found: error
