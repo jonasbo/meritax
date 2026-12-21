@@ -1,0 +1,31 @@
+[package]
+name = "meritax-app"
+description = "meritax desktop interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "meritax"
+path = "src/main.rs"
+
+[dependencies]
+meritax-core.workspace = true
+meritax-store.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+slint = { version = "1.19", features = ["raw-window-handle-06"] }
+rfd = "0.18"
+rust_decimal_macros.workspace = true
+
+[build-dependencies]
+slint-build = "1.19"
+
+[dev-dependencies]
+png = "0.18"
+
+# No unsafe_code lint here: Slint's generated code needs unsafe.
+
+[lints]

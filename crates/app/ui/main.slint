@@ -1,0 +1,166 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, Ui, ErrorText } from "widgets.slint";
+import { PortfolioScreen, PortfolioData, StartData } from "portfolio.slint";
+import { TransactionsScreen, TxData, FormData } from "transactions.slint";
+import { TaxScreen, TaxData } from "tax.slint";
+import { SimulateScreen, SimData } from "simulate.slint";
+import { AboutScreen, AboutData } from "about.slint";
+import { AdminScreen, AdminData, PersonForm, AccountForm, EtfForm, PriceForm, YearForm } from "admin.slint";
+import { Palette, AboutSlint } from "std-widgets.slint";
+
+export {
+    Ui, PortfolioData, StartData, TxData, FormData, TaxData, SimData, AboutData,
+    AdminData, PersonForm, AccountForm, EtfForm, PriceForm, YearForm
+}
+
+export global AppData {
+    in-out property <int> screen;
+    // set when the stored data cannot be calculated
+    in-out property <string> error;
+    in-out property <bool> refreshing;
+    in-out property <string> price-status;
+    in-out property <bool> price-error;
+    in-out property <string> confirm-text;
+    callback show(int);
+    callback refresh-prices();
+    // the price thread has finished
+    callback prices-ready();
+    callback confirm-delete();
+    callback cancel-delete();
+}
+
+component NavButton inherits Button {
+    in property <int> index;
+    // keeps the whole bar within the smallest window
+    pad: 9px;
+    flat: AppData.screen != index;
+    primary: AppData.screen == index;
+    clicked => { AppData.show(index); }
+}
+
+component TopBar inherits Rectangle {
+    background: Theme.card;
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 10px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 4px;
+            Label {
+                text: "ETF Portefeuille";
+                font-size: 20px;
+                font-weight: 700;
+            }
+            Rectangle { width: 8px; }
+            for name[i] in ["Portefeuille", "Transacties", "Belasting", "Verkoop simuleren", "Beheer", "Over"]: NavButton {
+                index: i;
+                text: name;
+            }
+            Rectangle { horizontal-stretch: 1; min-width: 8px; }
+            Muted {
+                text: AppData.price-status;
+                color: AppData.price-error ? Theme.neg : Theme.muted;
+                horizontal-alignment: right;
+                overflow: elide;
+                min-width: 0px;
+                horizontal-stretch: 4;
+            }
+            Button {
+                text: AppData.refreshing ? "Bezig…" : "↻ Koersen bijwerken";
+                enabled: !AppData.refreshing && !PortfolioData.empty;
+                clicked => { AppData.refresh-prices(); }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+    }
+}
+
+component ConfirmDelete inherits Rectangle {
+    background: #00000099;
+    // swallows clicks on the page behind
+    TouchArea { }
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                AppData.cancel-delete();
+                return accept;
+            }
+            reject
+        }
+        Card {
+            width: min(460px, parent.width - 32px);
+            height: self.preferred-height;
+            title: "Transactie verwijderen?";
+            VerticalLayout {
+                padding: 16px;
+                spacing: 16px;
+                Label { text: AppData.confirm-text; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    cancel := Button {
+                        in-modal: true;
+                        text: "Annuleren";
+                        clicked => { AppData.cancel-delete(); }
+                    }
+                    Button {
+                        in-modal: true;
+                        primary: true;
+                        text: "Verwijderen";
+                        clicked => { AppData.confirm-delete(); }
+                    }
+                }
+            }
+            init => { cancel.focus(); }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "meritax";
+    preferred-width: 1400px;
+    preferred-height: 820px;
+    min-width: 900px;
+    min-height: 500px;
+    background: Theme.bg;
+    default-font-size: 14px;
+
+    // used by the screenshot example
+    public function set-scheme(dark: bool) {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    VerticalLayout {
+        TopBar { }
+        if AppData.screen == 0: PortfolioScreen { error: AppData.error; }
+        if AppData.screen == 1: TransactionsScreen { error: AppData.error; }
+        if AppData.screen == 2: TaxScreen { error: AppData.error; }
+        if AppData.screen == 3: SimulateScreen { error: AppData.error; }
+        if AppData.screen == 4: AdminScreen { error: AppData.error; }
+        if AppData.screen == 5: AboutScreen { }
+    }
+    if AppData.confirm-text != "": ConfirmDelete { }
+}
+
+export component ErrorWindow inherits Window {
+    in property <string> message;
+    title: "meritax";
+    preferred-width: 520px;
+    preferred-height: 220px;
+    background: Theme.bg;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        alignment: start;
+        Label {
+            text: "meritax kon niet starten";
+            font-size: 18px;
+            font-weight: 700;
+        }
+        ErrorText { text: root.message; }
+        Muted {
+            text: "De database is niet gewijzigd. Sluit dit venster.";
+            wrap: word-wrap;
+        }
+    }
+}

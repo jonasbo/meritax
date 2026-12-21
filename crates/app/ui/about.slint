@@ -1,0 +1,56 @@
+import { Label, Muted, Button, Card, Page, ErrorText } from "widgets.slint";
+import { Theme } from "theme.slint";
+import { AboutSlint } from "std-widgets.slint";
+
+export global AboutData {
+    in property <string> version;
+    in property <string> database;
+    in-out property <string> status;
+    in-out property <bool> status-error;
+    callback backup();
+}
+
+export component AboutScreen inherits Page {
+    Card {
+        title: "Over meritax";
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Label { text: "Versie " + AboutData.version; }
+            Label {
+                text: "meritax houdt je ETF-portefeuille bij en rekent de Belgische meerwaardebelasting uit.";
+                wrap: word-wrap;
+            }
+            Label {
+                text: "Dit is geen fiscaal advies. Controleer de cijfers vóór je ze gebruikt.";
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            Muted { text: "Database"; }
+            Label { text: AboutData.database; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: "Back-up maken";
+                    clicked => { AboutData.backup(); }
+                }
+            }
+            if AboutData.status != "": Label {
+                text: AboutData.status;
+                color: AboutData.status-error ? Theme.neg : Theme.pos;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Card {
+        title: "Gemaakt met Slint";
+        HorizontalLayout {
+            padding: 8px;
+            alignment: center;
+            AboutSlint {
+                width: 260px;
+                height: 150px;
+            }
+        }
+    }
+}

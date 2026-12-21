@@ -1,0 +1,256 @@
+import { Theme } from "theme.slint";
+import { ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
+
+export global Ui {
+    // While a dialog is open, everything behind it is disabled.
+    in-out property <bool> modal;
+    // Keyboard focus asks the page to scroll an item into view.
+    in-out property <int> reveal-seq;
+    in-out property <length> reveal-y;
+    in-out property <length> reveal-height;
+    in-out property <length> reveal-x;
+    in-out property <length> reveal-width;
+    public function reveal(x: length, y: length, width: length, height: length) {
+        reveal-x = x;
+        reveal-width = width;
+        reveal-y = y;
+        reveal-height = height;
+        reveal-seq += 1;
+    }
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: Theme.font;
+    vertical-alignment: center;
+}
+
+export component Muted inherits Label {
+    color: Theme.muted;
+    font-size: Theme.small;
+}
+
+// A clickable area that also works with the keyboard (Tab, Enter, Space).
+export component Pressable inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> in-modal;
+    in property <color> ring: Theme.accent;
+    out property <bool> hover: touch.has-hover && active;
+    out property <bool> focused: focus.has-focus;
+    property <bool> active: enabled && (in-modal || !Ui.modal);
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: active;
+    accessible-action-default => { if (active) { clicked(); } }
+    forward-focus: focus;
+
+    focus := FocusScope {
+        enabled: root.active;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        changed has-focus => {
+            if (self.has-focus) {
+                Ui.reveal(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+            }
+        }
+    }
+    touch := TouchArea {
+        enabled: root.active;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    @children
+    Rectangle {
+        border-width: root.focused ? 2px : 0px;
+        border-color: root.ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component Button inherits Pressable {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> flat;
+    in property <length> pad: 12px;
+    label: text;
+    // an accent ring would not show on the accent background
+    ring: primary ? Theme.text : Theme.accent;
+    height: 30px;
+    min-width: self.preferred-width;
+    border-radius: 6px;
+    background: primary ? Theme.accent : self.hover && flat ? Theme.chip : flat ? transparent : Theme.bg;
+    border-width: flat ? 0px : 1px;
+    border-color: primary ? Theme.accent : self.hover ? Theme.muted : Theme.line;
+    opacity: self.enabled ? 1 : 0.55;
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        Label {
+            text: root.text;
+            font-size: 13px;
+            color: root.primary ? Theme.on-accent : root.flat ? Theme.muted : Theme.text;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <int> tone: 3;
+    background: Theme.chip;
+    border-radius: self.height / 2;
+    height: 18px;
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Label {
+            text: root.text;
+            font-size: 11px;
+            color: Theme.tone(root.tone);
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <color> outline: Theme.line;
+    background: Theme.card;
+    border-color: outline;
+    border-width: 1px;
+    border-radius: 10px;
+    VerticalLayout {
+        padding: 1px;
+        if root.title != "": HorizontalLayout {
+            padding: 12px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+            Label {
+                text: root.title;
+                font-size: 16px;
+                font-weight: 700;
+            }
+            Muted {
+                text: root.note;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+        }
+        if root.title != "": Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+        @children
+    }
+}
+
+export component Kpi inherits Card {
+    in property <string> label;
+    in property <string> value;
+    in property <string> sub;
+    in property <int> tone;
+    horizontal-stretch: 1;
+    VerticalLayout {
+        padding: 13px;
+        spacing: 2px;
+        alignment: start;
+        Muted { text: root.label; wrap: word-wrap; }
+        Label {
+            text: root.value;
+            font-size: 20px;
+            font-weight: 600;
+            color: Theme.tone(root.tone);
+        }
+        if root.sub != "": Muted { text: root.sub; wrap: word-wrap; }
+    }
+}
+
+// The scrolling body of a screen, at most 1400px wide.
+export component Page inherits ScrollView {
+    property <int> seq: Ui.reveal-seq;
+    changed seq => {
+        if (Ui.reveal-y < self.absolute-position.y) {
+            self.content-y = min(0px, self.content-y + self.absolute-position.y - Ui.reveal-y + 8px);
+        } else if (Ui.reveal-y + Ui.reveal-height > self.absolute-position.y + self.visible-height) {
+            self.content-y -= Ui.reveal-y + Ui.reveal-height - self.absolute-position.y - self.visible-height + 8px;
+        }
+    }
+    content-width: self.visible-width;
+    content-height: max(self.visible-height, body.preferred-height);
+    body := HorizontalLayout {
+        width: root.visible-width;
+        alignment: center;
+        VerticalLayout {
+            width: min(1400px, root.visible-width);
+            padding: 16px;
+            padding-bottom: 48px;
+            spacing: 20px;
+            alignment: start;
+            @children
+        }
+    }
+}
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    spacing: 4px;
+    horizontal-stretch: 1;
+    Muted { text: root.label; }
+    @children
+}
+
+export component TextField inherits Field {
+    in-out property <string> text <=> input.text;
+    in property <bool> enabled <=> input.enabled;
+    in property <string> placeholder <=> input.placeholder-text;
+    callback edited();
+    callback accepted();
+    forward-focus: input;
+    input := LineEdit {
+        changed has-focus => {
+            if (self.has-focus) { Ui.reveal(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+        }
+        accessible-label: root.label;
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+    }
+}
+
+export component ChoiceField inherits Field {
+    in property <[string]> model <=> combo.model;
+    in-out property <int> index <=> combo.current-index;
+    callback selected();
+    forward-focus: combo;
+    combo := ComboBox {
+        changed has-focus => {
+            if (self.has-focus) { Ui.reveal(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+        }
+        accessible-label: root.label;
+        selected => { root.selected(); }
+    }
+}
+
+export component ErrorText inherits Label {
+    color: Theme.neg;
+    wrap: word-wrap;
+}
+
+export component ErrorBanner inherits Card {
+    in property <string> text;
+    outline: Theme.neg;
+    VerticalLayout {
+        padding: 12px;
+        ErrorText { text: root.text; }
+    }
+}

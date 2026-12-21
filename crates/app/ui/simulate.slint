@@ -1,0 +1,98 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, Kpi, Page, TextField, ChoiceField, ErrorText, ErrorBanner } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+import { KpiData } from "portfolio.slint";
+
+export global SimData {
+    in-out property <[string]> positions;
+    in-out property <int> position;
+    in-out property <string> quantity;
+    in-out property <string> price;
+    in-out property <string> date;
+    in-out property <string> hint;
+    in-out property <string> error;
+    in-out property <bool> has-result;
+    in-out property <[KpiData]> kpis;
+    in-out property <TableData> lots;
+    in-out property <TableData> owners;
+    in-out property <string> note;
+    callback position-changed();
+    callback calculate();
+    // any edit makes the shown result stale
+    public function edited() {
+        has-result = false;
+        error = "";
+    }
+}
+
+export component SimulateScreen inherits Page {
+    in property <string> error;
+    if root.error != "": ErrorBanner { text: root.error; }
+    Card {
+        title: "Verkoop simuleren";
+        note: "er wordt niets opgeslagen";
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 12px;
+                ChoiceField {
+                    label: "Rekening en ETF";
+                    horizontal-stretch: 3;
+                    model: SimData.positions;
+                    index <=> SimData.position;
+                    selected => { SimData.position-changed(); }
+                }
+                TextField {
+                    label: "Aantal";
+                    text <=> SimData.quantity;
+                    edited => { SimData.edited(); }
+                    accepted => { SimData.calculate(); }
+                }
+                TextField {
+                    label: "Prijs per stuk (EUR)";
+                    text <=> SimData.price;
+                    edited => { SimData.edited(); }
+                    accepted => { SimData.calculate(); }
+                }
+                TextField {
+                    label: "Datum";
+                    placeholder: "dd/mm/jjjj";
+                    text <=> SimData.date;
+                    edited => { SimData.edited(); }
+                    accepted => { SimData.calculate(); }
+                }
+            }
+            if SimData.hint != "": Muted { text: SimData.hint; wrap: word-wrap; }
+            if SimData.error != "": ErrorText { text: SimData.error; }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    primary: true;
+                    text: "Bereken";
+                    enabled: SimData.positions.length > 0;
+                    clicked => { SimData.calculate(); }
+                }
+            }
+        }
+    }
+    if SimData.has-result: HorizontalLayout {
+        spacing: 12px;
+        for kpi in SimData.kpis: Kpi {
+            label: kpi.label;
+            value: kpi.value;
+            sub: kpi.sub;
+            tone: kpi.tone;
+            preferred-width: 0px;
+        }
+    }
+    if SimData.has-result && SimData.note != "": Muted { text: SimData.note; wrap: word-wrap; }
+    if SimData.has-result: Card {
+        title: "Gebruikte aankopen";
+        Table { data: SimData.lots; }
+    }
+    if SimData.has-result: Card {
+        title: "Per eigenaar, inclusief deze verkoop";
+        Table { data: SimData.owners; }
+    }
+}

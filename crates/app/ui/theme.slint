@@ -1,0 +1,25 @@
+import { Palette } from "std-widgets.slint";
+
+// Colours of the old page's :root, light and dark.
+export global Theme {
+    out property <bool> dark: Palette.background.red < 128;
+    out property <color> bg: dark ? #141413 : #f6f6f4;
+    out property <color> card: dark ? #1e1e1c : #ffffff;
+    out property <color> text: dark ? #ecebe6 : #1d1d1b;
+    out property <color> muted: dark ? #a09f99 : #6b6b66;
+    out property <color> line: dark ? #33332f : #e4e4df;
+    out property <color> accent: dark ? #ff6fa8 : #a6004f;
+    out property <color> on-accent: dark ? #141413 : #ffffff;
+    out property <color> pos: dark ? #5cc97a : #1a7f37;
+    out property <color> neg: dark ? #ff7b72 : #c62828;
+    out property <color> chip: dark ? #2a282a : #f0eef0;
+    out property <color> row-hover: dark ? #252323 : #faf7f9;
+
+    out property <length> font: 14px;
+    out property <length> small: 12px;
+
+    // 0 normal, 1 positive, 2 negative, 3 muted, 4 accent
+    public pure function tone(t: int) -> color {
+        return t == 1 ? pos : t == 2 ? neg : t == 3 ? muted : t == 4 ? accent : text;
+    }
+}
