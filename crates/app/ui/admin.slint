@@ -1,0 +1,467 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, Page, Field, TextField, ChoiceField, ErrorText, ErrorBanner } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+import { CheckBox } from "std-widgets.slint";
+
+export global AdminData {
+    in-out property <TableData> persons;
+    in-out property <TableData> accounts;
+    in-out property <TableData> etfs;
+    in-out property <TableData> quotes;
+    in-out property <TableData> years;
+    callback add-person();
+    callback edit-person(int);
+    callback add-account();
+    callback edit-account(int);
+    callback add-etf();
+    callback edit-etf(int);
+    callback add-year();
+    // the id of a year row is the year
+    callback edit-year(int);
+}
+
+export global PersonForm {
+    in-out property <bool> open;
+    in-out property <string> title;
+    in-out property <string> save-label;
+    in-out property <string> name;
+    in-out property <string> error;
+    callback save();
+    callback cancel();
+}
+
+export global AccountForm {
+    in-out property <bool> open;
+    in-out property <string> title;
+    in-out property <string> save-label;
+    in-out property <string> name;
+    in-out property <string> broker;
+    // index 0 is "kies" or "geen"
+    in-out property <[string]> first-choices;
+    in-out property <[string]> second-choices;
+    in-out property <int> first;
+    in-out property <int> second;
+    in-out property <string> first-percent;
+    in-out property <string> second-percent;
+    in-out property <string> error;
+    callback second-chosen();
+    callback first-percent-edited();
+    callback second-percent-edited();
+    callback save();
+    callback cancel();
+}
+
+export global EtfForm {
+    in-out property <bool> open;
+    in-out property <string> title;
+    in-out property <string> save-label;
+    in-out property <string> isin;
+    in-out property <string> ticker;
+    in-out property <string> name;
+    in-out property <string> category;
+    in-out property <string> ter;
+    in-out property <bool> holds-bonds;
+    in-out property <string> close;
+    in-out property <string> close-date;
+    in-out property <string> error;
+    callback save();
+    callback cancel();
+}
+
+export global PriceForm {
+    // index 0 is "kies"
+    in-out property <[string]> choices;
+    in-out property <int> etf;
+    in-out property <string> price;
+    in-out property <string> date;
+    in-out property <string> error;
+    in-out property <string> status;
+    callback save();
+}
+
+export global YearForm {
+    in-out property <bool> open;
+    in-out property <bool> adding;
+    in-out property <string> title;
+    in-out property <string> save-label;
+    in-out property <string> year;
+    in-out property <string> rate;
+    in-out property <string> exemption;
+    in-out property <string> carry-slice;
+    in-out property <string> carry-cap;
+    in-out property <string> error;
+    callback save();
+    callback cancel();
+}
+
+// The buttons under a form.
+component FormButtons inherits HorizontalLayout {
+    in property <string> save-label;
+    callback save();
+    callback cancel();
+    spacing: 8px;
+    alignment: start;
+    Button {
+        primary: true;
+        text: root.save-label;
+        clicked => { root.save(); }
+    }
+    Button {
+        text: "Annuleren";
+        clicked => { root.cancel(); }
+    }
+}
+
+// A form inside a card, set off from the list under it.
+component FormBox inherits Rectangle {
+    in property <string> title;
+    background: Theme.bg;
+    VerticalLayout {
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            spacing: 12px;
+            Label { text: root.title; font-weight: 700; }
+            @children
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+    }
+}
+
+// A heading with the button that adds to the list under it.
+component ListHeader inherits VerticalLayout {
+    in property <string> title;
+    in property <string> add-text;
+    in property <bool> can-add: true;
+    callback add();
+    HorizontalLayout {
+        padding: 8px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        Label {
+            text: root.title;
+            font-weight: 700;
+            horizontal-stretch: 1;
+        }
+        Button {
+            text: root.add-text;
+            enabled: root.can-add;
+            clicked => { root.add(); }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.line; }
+}
+
+component PersonEditor inherits FormBox {
+    title: PersonForm.title;
+    public function focus-first() { name.focus(); }
+    HorizontalLayout {
+        alignment: start;
+        name := TextField {
+            label: "Naam";
+            width: 320px;
+            text <=> PersonForm.name;
+            accepted => { PersonForm.save(); }
+        }
+    }
+    if PersonForm.error != "": ErrorText { text: PersonForm.error; }
+    FormButtons {
+        save-label: PersonForm.save-label;
+        save => { PersonForm.save(); }
+        cancel => { PersonForm.cancel(); }
+    }
+}
+
+component AccountEditor inherits FormBox {
+    title: AccountForm.title;
+    public function focus-first() { name.focus(); }
+    HorizontalLayout {
+        spacing: 12px;
+        name := TextField {
+            label: "Naam van de rekening";
+            text <=> AccountForm.name;
+            accepted => { AccountForm.save(); }
+        }
+        TextField {
+            label: "Bank of broker";
+            text <=> AccountForm.broker;
+            accepted => { AccountForm.save(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        ChoiceField {
+            label: "Eigenaar 1";
+            horizontal-stretch: 3;
+            model: AccountForm.first-choices;
+            index <=> AccountForm.first;
+        }
+        TextField {
+            label: "Aandeel %";
+            text <=> AccountForm.first-percent;
+            edited => { AccountForm.first-percent-edited(); }
+            accepted => { AccountForm.save(); }
+        }
+        ChoiceField {
+            label: "Eigenaar 2";
+            horizontal-stretch: 3;
+            model: AccountForm.second-choices;
+            index <=> AccountForm.second;
+            selected => { AccountForm.second-chosen(); }
+        }
+        TextField {
+            label: "Aandeel % (2)";
+            enabled: AccountForm.second > 0;
+            text <=> AccountForm.second-percent;
+            edited => { AccountForm.second-percent-edited(); }
+            accepted => { AccountForm.save(); }
+        }
+    }
+    Muted {
+        text: "Eigenaars gelden voor alle jaren, dus ook voor eerdere verkopen.";
+        wrap: word-wrap;
+    }
+    if AccountForm.error != "": ErrorText { text: AccountForm.error; }
+    FormButtons {
+        save-label: AccountForm.save-label;
+        save => { AccountForm.save(); }
+        cancel => { AccountForm.cancel(); }
+    }
+}
+
+component EtfEditor inherits FormBox {
+    title: EtfForm.title;
+    public function focus-first() { isin.focus(); }
+    HorizontalLayout {
+        spacing: 12px;
+        isin := TextField {
+            label: "ISIN";
+            text <=> EtfForm.isin;
+            accepted => { EtfForm.save(); }
+        }
+        TextField {
+            label: "Ticker (Yahoo)";
+            placeholder: "optioneel";
+            text <=> EtfForm.ticker;
+            accepted => { EtfForm.save(); }
+        }
+        TextField {
+            label: "Naam";
+            horizontal-stretch: 3;
+            text <=> EtfForm.name;
+            accepted => { EtfForm.save(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        TextField {
+            label: "Categorie";
+            placeholder: "optioneel";
+            horizontal-stretch: 2;
+            text <=> EtfForm.category;
+            accepted => { EtfForm.save(); }
+        }
+        TextField {
+            label: "TER %";
+            placeholder: "optioneel";
+            text <=> EtfForm.ter;
+            accepted => { EtfForm.save(); }
+        }
+        TextField {
+            label: "Slotkoers 2025 (EUR)";
+            placeholder: "optioneel";
+            text <=> EtfForm.close;
+            accepted => { EtfForm.save(); }
+        }
+        TextField {
+            label: "Datum slotkoers";
+            placeholder: "dd/mm/jjjj";
+            text <=> EtfForm.close-date;
+            accepted => { EtfForm.save(); }
+        }
+    }
+    CheckBox {
+        text: "belegt in obligaties";
+        checked <=> EtfForm.holds-bonds;
+    }
+    if EtfForm.error != "": ErrorText { text: EtfForm.error; }
+    FormButtons {
+        save-label: EtfForm.save-label;
+        save => { EtfForm.save(); }
+        cancel => { EtfForm.cancel(); }
+    }
+}
+
+component YearEditor inherits FormBox {
+    title: YearForm.title;
+    public function focus-first() {
+        if (YearForm.adding) { year.focus(); } else { rate.focus(); }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        year := TextField {
+            label: "Jaar";
+            enabled: YearForm.adding;
+            text <=> YearForm.year;
+            accepted => { YearForm.save(); }
+        }
+        rate := TextField {
+            label: "Tarief %";
+            text <=> YearForm.rate;
+            accepted => { YearForm.save(); }
+        }
+        TextField {
+            label: "Vrijstelling EUR";
+            text <=> YearForm.exemption;
+            accepted => { YearForm.save(); }
+        }
+        TextField {
+            label: "Extra vrijstelling per jaar";
+            text <=> YearForm.carry-slice;
+            accepted => { YearForm.save(); }
+        }
+        TextField {
+            label: "Maximum extra vrijstelling";
+            text <=> YearForm.carry-cap;
+            accepted => { YearForm.save(); }
+        }
+    }
+    if YearForm.error != "": ErrorText { text: YearForm.error; }
+    FormButtons {
+        save-label: YearForm.save-label;
+        save => { YearForm.save(); }
+        cancel => { YearForm.cancel(); }
+    }
+}
+
+export component AdminScreen inherits Page {
+    in property <string> error;
+    if root.error != "": ErrorBanner { text: root.error; }
+    Card {
+        title: "Personen en rekeningen";
+        ListHeader {
+            title: "Personen";
+            add-text: "+ Persoon";
+            can-add: !PersonForm.open;
+            add => { AdminData.add-person(); }
+        }
+        if PersonForm.open: PersonEditor {
+            init => { self.focus-first(); }
+        }
+        Table {
+            data: AdminData.persons;
+            actions: true;
+            removable: false;
+            what: "persoon ";
+            empty-text: "Nog geen personen.";
+            edit(id) => { AdminData.edit-person(id); }
+        }
+        ListHeader {
+            title: "Rekeningen";
+            add-text: "+ Rekening";
+            can-add: !AccountForm.open;
+            add => { AdminData.add-account(); }
+        }
+        if AccountForm.open: AccountEditor {
+            init => { self.focus-first(); }
+        }
+        Table {
+            data: AdminData.accounts;
+            actions: true;
+            removable: false;
+            what: "rekening ";
+            empty-text: "Nog geen rekeningen.";
+            edit(id) => { AdminData.edit-account(id); }
+        }
+    }
+    Card {
+        title: "ETF's";
+        ListHeader {
+            title: "Gegevens per fonds";
+            add-text: "+ ETF";
+            can-add: !EtfForm.open;
+            add => { AdminData.add-etf(); }
+        }
+        if EtfForm.open: EtfEditor {
+            init => { self.focus-first(); }
+        }
+        Table {
+            data: AdminData.etfs;
+            actions: true;
+            removable: false;
+            what: "ETF ";
+            empty-text: "Nog geen ETF's.";
+            edit(id) => { AdminData.edit-etf(id); }
+        }
+    }
+    Card {
+        title: "Koers invullen";
+        note: "een koers van vandaag vervangt de laatst opgehaalde";
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 12px;
+                ChoiceField {
+                    label: "ETF";
+                    horizontal-stretch: 3;
+                    model: PriceForm.choices;
+                    index <=> PriceForm.etf;
+                }
+                TextField {
+                    label: "Prijs (EUR)";
+                    text <=> PriceForm.price;
+                    accepted => { PriceForm.save(); }
+                }
+                TextField {
+                    label: "Datum";
+                    placeholder: "dd/mm/jjjj";
+                    text <=> PriceForm.date;
+                    accepted => { PriceForm.save(); }
+                }
+                VerticalLayout {
+                    alignment: end;
+                    Button {
+                        primary: true;
+                        text: "Koers opslaan";
+                        clicked => { PriceForm.save(); }
+                    }
+                }
+            }
+            if PriceForm.error != "": ErrorText { text: PriceForm.error; }
+            if PriceForm.status != "": Label {
+                text: PriceForm.status;
+                color: Theme.pos;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+        Table {
+            data: AdminData.quotes;
+            empty-text: "Voeg eerst een ETF toe.";
+        }
+    }
+    Card {
+        title: "Belastingjaren";
+        note: "een jaar zonder eigen bedragen neemt die van het jaar ervoor over";
+        ListHeader {
+            title: "Bedragen per inkomstenjaar";
+            add-text: "+ Jaar";
+            can-add: !YearForm.open;
+            add => { AdminData.add-year(); }
+        }
+        if YearForm.open: YearEditor {
+            init => { self.focus-first(); }
+        }
+        Table {
+            data: AdminData.years;
+            actions: true;
+            removable: false;
+            what: "belastingjaar ";
+            edit(id) => { AdminData.edit-year(id); }
+        }
+    }
+}

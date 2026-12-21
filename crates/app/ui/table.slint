@@ -1,0 +1,265 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Pressable, Button, Chip, Ui } from "widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct ColumnData {
+    title: string,
+    width: length,
+    right: bool,
+    sortable: bool,
+    // takes the width that is left over
+    stretch: bool,
+}
+
+export struct CellData {
+    text: string,
+    sub: string,
+    tone: int,
+    sub-tone: int,
+    chip: bool,
+}
+
+export struct DetailRow {
+    cells: [CellData],
+}
+
+export struct TableRow {
+    id: int,
+    cells: [CellData],
+    details: [DetailRow],
+    detail-note: string,
+    expanded: bool,
+    editable: bool,
+}
+
+component CellView inherits VerticalLayout {
+    in property <CellData> cell;
+    in property <bool> right;
+    in property <bool> bold;
+    padding: 7px;
+    padding-left: 10px;
+    padding-right: 10px;
+    spacing: 1px;
+    alignment: start;
+    if !cell.chip: Label {
+        text: root.cell.text;
+        color: Theme.tone(root.cell.tone);
+        font-weight: root.bold ? 600 : 400;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        wrap: word-wrap;
+    }
+    if cell.chip: HorizontalLayout {
+        alignment: root.right ? LayoutAlignment.end : LayoutAlignment.start;
+        Chip { text: root.cell.text; tone: root.cell.tone; }
+    }
+    if cell.sub != "": Muted {
+        text: root.cell.sub;
+        color: Theme.tone(root.cell.sub-tone);
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+        wrap: word-wrap;
+    }
+}
+
+component CellRow inherits HorizontalLayout {
+    in property <[ColumnData]> columns;
+    in property <[CellData]> cells;
+    in property <length> extra;
+    in property <bool> bold;
+    alignment: start;
+    for cell[i] in cells: CellView {
+        width: root.columns[i].width + (root.columns[i].stretch ? root.extra : 0px);
+        right: root.columns[i].right;
+        cell: cell;
+        bold: root.bold;
+    }
+}
+
+component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+export struct TableData {
+    columns: [ColumnData],
+    rows: [TableRow],
+    totals: [CellData],
+    detail-columns: [ColumnData],
+    // sums of the column widths
+    columns-width: length,
+    detail-width: length,
+    sort-column: int,
+    ascending: bool,
+}
+
+// The one table of the app: sortable headers, expandable rows, row actions and a totals row.
+export component Table inherits ScrollView {
+    in property <TableData> data;
+    in property <bool> expandable;
+    in property <bool> actions;
+    // without it, rows can only be edited
+    in property <bool> removable: true;
+    // names what a row is, for screen readers
+    in property <string> what: "transactie van ";
+    in property <string> empty-text: "Niets te tonen.";
+    callback sort(int);
+    callback toggle(int);
+    callback edit(int);
+    callback remove(int);
+
+    property <length> lead: expandable ? 30px : 0px;
+    property <length> tail: actions ? (removable ? 130px : 80px) : 0px;
+    property <length> natural: max(data.columns-width + lead + tail, data.detail-width + lead);
+    property <length> extra: max(0px, self.visible-width - data.columns-width - lead - tail);
+    property <bool> overflows: natural > self.visible-width + 1px;
+
+    // keyboard focus can move to a cell that is scrolled out of sight
+    property <int> seq: Ui.reveal-seq;
+    changed seq => {
+        if (Ui.reveal-y >= self.absolute-position.y && Ui.reveal-y < self.absolute-position.y + self.height) {
+            if (Ui.reveal-x < self.absolute-position.x) {
+                self.content-x = min(0px, self.content-x + self.absolute-position.x - Ui.reveal-x);
+            } else if (Ui.reveal-x + Ui.reveal-width > self.absolute-position.x + self.visible-width) {
+                self.content-x -= Ui.reveal-x + Ui.reveal-width - self.absolute-position.x - self.visible-width;
+            }
+        }
+    }
+
+    vertical-scrollbar-policy: always-off;
+    horizontal-scrollbar-policy: overflows ? always-on : always-off;
+    content-width: max(self.visible-width, natural);
+    content-height: body.preferred-height;
+    height: body.preferred-height + (overflows ? 14px : 0px);
+    vertical-stretch: 0;
+
+    body := VerticalLayout {
+        width: max(root.visible-width, root.natural);
+        alignment: start;
+
+        HorizontalLayout {
+            alignment: start;
+            if root.expandable: Rectangle { width: root.lead; }
+            for column[i] in root.data.columns: head := Pressable {
+                width: column.width + (column.stretch ? root.extra : 0px);
+                height: max(32px, title.preferred-height + 12px);
+                enabled: column.sortable;
+                label: "Sorteer op " + column.title;
+                clicked => { root.sort(i); }
+                title := HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Muted {
+                        text: column.title + (root.data.sort-column == i ? (root.data.ascending ? " ▲" : " ▼") : "");
+                        font-weight: 600;
+                        color: head.hover ? Theme.text : Theme.muted;
+                        horizontal-alignment: column.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+        Line { }
+
+        if root.data.rows.length == 0: HorizontalLayout {
+            padding: 14px;
+            Muted { text: root.empty-text; }
+        }
+
+        for row[r] in root.data.rows: VerticalLayout {
+            Rectangle {
+                background: hover.has-hover ? Theme.row-hover : transparent;
+                hover := TouchArea { }
+                HorizontalLayout {
+                    alignment: start;
+                    if root.expandable: VerticalLayout {
+                        width: root.lead;
+                        alignment: start;
+                        padding-top: 5px;
+                        padding-left: 4px;
+                        Pressable {
+                            width: 24px;
+                            height: 24px;
+                            border-radius: 4px;
+                            label: (row.expanded ? "Verberg details van " : "Toon details van ") + row.cells[0].text;
+                            clicked => { root.toggle(r); }
+                            Muted {
+                                text: row.expanded ? "▾" : "▸";
+                                font-size: 14px;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                    CellRow {
+                        columns: root.data.columns;
+                        cells: row.cells;
+                        extra: root.extra;
+                    }
+                    if root.actions: HorizontalLayout {
+                        width: root.tail;
+                        padding: 3px;
+                        spacing: 2px;
+                        alignment: end;
+                        if row.editable: VerticalLayout {
+                            alignment: start;
+                            Button {
+                                flat: true;
+                                pad: 8px;
+                                text: "Bewerk";
+                                label: "Bewerk " + root.what + row.cells[0].text;
+                                clicked => { root.edit(row.id); }
+                            }
+                        }
+                        if row.editable && root.removable: VerticalLayout {
+                            alignment: start;
+                            Button {
+                                flat: true;
+                                pad: 8px;
+                                text: "Wis";
+                                label: "Verwijder " + root.what + row.cells[0].text;
+                                clicked => { root.remove(row.id); }
+                            }
+                        }
+                    }
+                }
+            }
+            if row.expanded: Rectangle {
+                background: Theme.bg;
+                VerticalLayout {
+                    padding-left: root.lead;
+                    padding-bottom: 6px;
+                    if row.detail-note != "": HorizontalLayout {
+                        padding: 8px;
+                        padding-left: 10px;
+                        Muted { text: row.detail-note; wrap: word-wrap; }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        for column in root.data.detail-columns: HorizontalLayout {
+                            width: column.width;
+                            padding: 6px;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            Muted {
+                                text: column.title;
+                                font-weight: 600;
+                                horizontal-alignment: column.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+                            }
+                        }
+                    }
+                    for detail in row.details: CellRow {
+                        columns: root.data.detail-columns;
+                        cells: detail.cells;
+                    }
+                }
+            }
+            Line { }
+        }
+
+        if root.data.totals.length > 0: CellRow {
+            columns: root.data.columns;
+            cells: root.data.totals;
+            extra: root.extra;
+            bold: true;
+            padding-left: root.lead;
+        }
+    }
+}

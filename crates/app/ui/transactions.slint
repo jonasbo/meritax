@@ -1,0 +1,242 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, Page, TextField, ChoiceField, ErrorText, ErrorBanner } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+import { LineEdit, ComboBox, CheckBox } from "std-widgets.slint";
+
+export global TxData {
+    in-out property <TableData> table;
+    in-out property <string> count;
+    in-out property <string> search;
+    in-out property <[string]> years;
+    in-out property <int> year-index;
+    in-out property <int> type-index;
+    in-out property <bool> openings: true;
+    callback filter-changed();
+    callback sort(int);
+    callback add();
+    callback edit(int);
+    callback remove(int);
+}
+
+// The add/edit form. The type, currency and choice indices map to the fixed lists below.
+export global FormData {
+    in-out property <bool> open;
+    // bumped on every opening, to scroll the form into view
+    in-out property <int> opened;
+    in-out property <string> title;
+    in-out property <string> save-label;
+    in-out property <[string]> accounts;
+    in-out property <[string]> instruments;
+    in-out property <int> account;
+    in-out property <int> instrument;
+    in-out property <int> side;
+    in-out property <string> trade-date;
+    in-out property <string> order-date;
+    in-out property <string> quantity;
+    in-out property <string> price;
+    in-out property <int> currency;
+    in-out property <string> rate;
+    in-out property <string> fees;
+    in-out property <string> net;
+    in-out property <string> withheld;
+    in-out property <string> reference;
+    // live summary
+    in-out property <string> gross;
+    in-out property <string> fees-summary;
+    in-out property <string> net-summary;
+    in-out property <string> fees-placeholder;
+    in-out property <string> net-placeholder;
+    in-out property <string> error;
+    callback changed();
+    callback instrument-changed();
+    callback save();
+    callback cancel();
+}
+
+component TradeForm inherits Card {
+    title: FormData.title;
+    public function focus-first() { account.focus(); }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            account := ChoiceField {
+                label: "Rekening";
+                model: FormData.accounts;
+                index <=> FormData.account;
+                selected => { FormData.changed(); }
+            }
+            ChoiceField {
+                label: "ETF";
+                horizontal-stretch: 3;
+                model: FormData.instruments;
+                index <=> FormData.instrument;
+                selected => { FormData.instrument-changed(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            ChoiceField {
+                label: "Type";
+                model: ["Aankoop", "Verkoop"];
+                index <=> FormData.side;
+                selected => { FormData.changed(); }
+            }
+            TextField {
+                label: "Uitvoeringsdatum";
+                placeholder: "dd/mm/jjjj";
+                text <=> FormData.trade-date;
+                edited => { FormData.changed(); }
+                accepted => { FormData.save(); }
+            }
+            TextField {
+                label: "Orderdatum";
+                placeholder: "optioneel";
+                text <=> FormData.order-date;
+                accepted => { FormData.save(); }
+            }
+            TextField {
+                label: "Aantal";
+                text <=> FormData.quantity;
+                edited => { FormData.changed(); }
+                accepted => { FormData.save(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            TextField {
+                label: "Prijs per stuk";
+                text <=> FormData.price;
+                edited => { FormData.changed(); }
+                accepted => { FormData.save(); }
+            }
+            ChoiceField {
+                label: "Munt";
+                model: ["EUR", "USD"];
+                index <=> FormData.currency;
+                selected => { FormData.changed(); }
+            }
+            TextField {
+                label: "Wisselkoers (USD per EUR)";
+                placeholder: FormData.currency == 1 ? "bv. 1,1650" : "niet nodig";
+                enabled: FormData.currency == 1;
+                text <=> FormData.rate;
+                edited => { FormData.changed(); }
+                accepted => { FormData.save(); }
+            }
+            TextField {
+                label: "Kosten EUR";
+                placeholder: FormData.fees-placeholder;
+                text <=> FormData.fees;
+                edited => { FormData.changed(); }
+                accepted => { FormData.save(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            TextField {
+                label: "Netto EUR";
+                placeholder: FormData.net-placeholder;
+                text <=> FormData.net;
+                edited => { FormData.changed(); }
+                accepted => { FormData.save(); }
+            }
+            TextField {
+                label: "Ingehouden belasting EUR";
+                placeholder: FormData.side == 1 ? "0,00" : "enkel bij verkoop";
+                enabled: FormData.side == 1;
+                text <=> FormData.withheld;
+                accepted => { FormData.save(); }
+            }
+            TextField {
+                label: "Referentie";
+                placeholder: "CO…";
+                horizontal-stretch: 2;
+                text <=> FormData.reference;
+                accepted => { FormData.save(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 20px;
+            alignment: start;
+            Muted { text: "Bruto " + FormData.gross; font-size: 13px; }
+            Muted { text: "Kosten " + FormData.fees-summary; font-size: 13px; }
+            Muted { text: "Netto " + FormData.net-summary; font-size: 13px; }
+        }
+        if FormData.error != "": ErrorText { text: FormData.error; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button {
+                primary: true;
+                text: FormData.save-label;
+                clicked => { FormData.save(); }
+            }
+            Button {
+                text: "Annuleren";
+                clicked => { FormData.cancel(); }
+            }
+        }
+    }
+}
+
+export component TransactionsScreen inherits Page {
+    in property <string> error;
+    if root.error != "": ErrorBanner { text: root.error; }
+    property <int> opened: FormData.opened;
+    changed opened => { self.content-y = 0; }
+    if FormData.open: TradeForm {
+        init => { self.focus-first(); }
+    }
+    Card {
+        title: "Transacties " + TxData.count;
+        HorizontalLayout {
+            padding: 10px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 8px;
+            LineEdit {
+                placeholder-text: "Zoek naam / ISIN";
+                accessible-label: "Zoek naam of ISIN";
+                text <=> TxData.search;
+                edited => { TxData.filter-changed(); }
+                horizontal-stretch: 1;
+            }
+            ComboBox {
+                width: 130px;
+                accessible-label: "Jaar";
+                model: TxData.years;
+                current-index <=> TxData.year-index;
+                selected => { TxData.filter-changed(); }
+            }
+            ComboBox {
+                width: 130px;
+                accessible-label: "Type";
+                model: ["Alle types", "Aankoop", "Verkoop"];
+                current-index <=> TxData.type-index;
+                selected => { TxData.filter-changed(); }
+            }
+            CheckBox {
+                text: "beginposities";
+                checked <=> TxData.openings;
+                toggled => { TxData.filter-changed(); }
+            }
+            Button {
+                primary: true;
+                text: "+ Transactie";
+                enabled: !FormData.open;
+                clicked => { TxData.add(); }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+        Table {
+            data: TxData.table;
+            actions: true;
+            empty-text: "Geen transacties.";
+            sort(column) => { TxData.sort(column); }
+            edit(id) => { TxData.edit(id); }
+            remove(id) => { TxData.remove(id); }
+        }
+    }
+}

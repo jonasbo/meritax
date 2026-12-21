@@ -1,0 +1,434 @@
+//! Development tool: fills a temporary database with the demo data and saves a PNG of
+//! every screen, light and dark. It also walks from an empty database to a portfolio with
+//! a value through the window's own callbacks, and fails when that does not work.
+//!
+//! `cargo run -p meritax-app --example screenshots -- <output-dir>`
+
+use std::cell::Cell;
+use std::error::Error;
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use chrono::{NaiveDate, Utc};
+use meritax_app::controller::App;
+use meritax_app::*;
+use meritax_core::{Currency, Side, Trade};
+use meritax_store::{Quote, Store};
+use rust_decimal::Decimal;
+use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
+
+type Step = Box<dyn Fn(&App)>;
+
+fn step(action: impl Fn(&MainWindow) + 'static) -> Step {
+    Box::new(move |app| action(&app.window))
+}
+
+/// An invented sale of 4 Demo World units, and a quote for every ETF but the last.
+fn add_demo_sale(path: &Path) -> Result<(), Box<dyn Error>> {
+    let mut store = Store::open(path)?;
+    let portfolio = store.portfolio()?;
+    let first = portfolio
+        .trades
+        .iter()
+        .find(|t| t.reference.as_deref() == Some("DEMO-1"))
+        .ok_or("demo trade missing")?;
+    let day = NaiveDate::from_ymd_opt(2026, 9, 15).ok_or("date")?;
+    store.add_trade(&Trade {
+        id: 0,
+        account_id: first.account_id,
+        instrument_id: first.instrument_id,
+        order_date: Some(day),
+        trade_date: day,
+        side: Side::Sell,
+        quantity: Decimal::from(4),
+        price: Decimal::new(11250, 2),
+        currency: Currency::Eur,
+        fx_rate: None,
+        fees_eur: Some(Decimal::new(254, 2)),
+        net_eur: Some(Decimal::new(44746, 2)),
+        tax_withheld_eur: Some(Decimal::new(490, 2)),
+        reference: Some("DEMO-SALE".into()),
+    })?;
+    let quote = |id, price| Quote {
+        instrument_id: id,
+        price_eur: price,
+        at: Utc::now(),
+        source: "yahoo".into(),
+    };
+    let priced: Vec<Quote> = portfolio
+        .instruments
+        .iter()
+        .filter(|i| i.ticker.as_deref() != Some("DEMO3.AS"))
+        .map(|i| {
+            let demo_small = i.ticker.as_deref() == Some("DEMO2.DE");
+            quote(i.id, Decimal::new(if demo_small { 815 } else { 11240 }, 2))
+        })
+        .collect();
+    store.save_quotes(&priced)?;
+    Ok(())
+}
+
+fn resize(window: &MainWindow, height: u32) {
+    let width = window.window().size().width;
+    window.window().set_size(PhysicalSize::new(width, height));
+}
+
+/// The Beheer screen is long.
+fn tall(window: &MainWindow) {
+    resize(window, 2100);
+}
+
+fn short(window: &MainWindow) {
+    resize(window, 1100);
+}
+
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+fn check(what: &str, ok: bool) {
+    if !ok {
+        eprintln!("flow failed: {what}");
+        FAILED.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Start empty, add an ETF, buy it, type a price.
+fn start_and_add_etf(w: &MainWindow) {
+    let start = w.global::<StartData>();
+    start.set_person("An Voorbeeld".into());
+    start.set_account("Effectenrekening".into());
+    start.set_broker("Voorbeeldbank".into());
+    start.invoke_save();
+    check("start", start.get_error().is_empty());
+    check("goes to Beheer", w.global::<AppData>().get_screen() == 4);
+
+    w.global::<AdminData>().invoke_add_etf();
+    let etf = w.global::<EtfForm>();
+    etf.set_isin("xx0000000017".into());
+    etf.set_ticker("DEMO.AS".into());
+    etf.set_name("Demo Wereld".into());
+    etf.set_category("Aandelen".into());
+    etf.set_ter("0,2".into());
+    etf.invoke_save();
+    check("add ETF", !etf.get_open());
+}
+
+fn buy_and_price(w: &MainWindow) {
+    show(w, 1);
+    w.global::<TxData>().invoke_add();
+    let form = w.global::<FormData>();
+    form.set_account(0);
+    check(
+        "new ETF is offered",
+        form.get_instruments().row_count() == 1,
+    );
+    form.set_instrument(0);
+    form.invoke_instrument_changed();
+    form.set_quantity("4".into());
+    form.set_price("110".into());
+    form.invoke_changed();
+    form.invoke_save();
+    check("add purchase", !form.get_open());
+
+    show(w, 4);
+    let price = w.global::<PriceForm>();
+    price.set_etf(1);
+    price.set_price("120".into());
+    price.invoke_save();
+    check("manual price", price.get_error().is_empty());
+
+    show(w, 0);
+    let value = w.global::<PortfolioData>().get_kpis().row_data(0);
+    check(
+        "portfolio value",
+        value.is_some_and(|k| k.value == "€ 480,00"),
+    );
+}
+
+/// A second person and an account they share, split half and half by the form itself.
+fn add_joint_account(w: &MainWindow) {
+    let admin = w.global::<AdminData>();
+    admin.invoke_add_person();
+    let person = w.global::<PersonForm>();
+    person.set_name("Bart Voorbeeld".into());
+    person.invoke_save();
+    check("add person", !person.get_open());
+
+    admin.invoke_add_account();
+    let account = w.global::<AccountForm>();
+    account.set_name("Samen".into());
+    account.set_broker("Demobank".into());
+    account.set_first(1);
+    account.set_second(2);
+    account.invoke_second_chosen();
+    check("half each", account.get_second_percent() == "50");
+    account.set_first_percent("70".into());
+    account.invoke_first_percent_edited();
+    check("remainder", account.get_second_percent() == "30");
+    account.invoke_save();
+    check("add joint account", !account.get_open());
+}
+
+fn show(window: &MainWindow, screen: i32) {
+    window.global::<AppData>().set_screen(screen);
+}
+
+fn is_closed(table: &TableData) -> bool {
+    table.rows.row_data(0).is_some_and(|r| !r.expanded)
+}
+
+/// The id of the newest editable transaction.
+fn newest_trade(window: &MainWindow) -> i32 {
+    let rows = window.global::<TxData>().get_table().rows;
+    rows.iter().find(|r| r.editable).map_or(0, |r| r.id)
+}
+
+fn screens() -> Vec<(&'static str, Vec<Step>)> {
+    vec![
+        (
+            "portefeuille",
+            vec![step(|w| {
+                w.global::<PortfolioData>().set_imported(false);
+                show(w, 0);
+            })],
+        ),
+        (
+            "portefeuille-open",
+            vec![step(|w| {
+                let data = w.global::<PortfolioData>();
+                data.set_region_detail(true);
+                if is_closed(&data.get_positions()) {
+                    data.invoke_toggle(0);
+                }
+            })],
+        ),
+        (
+            "transacties",
+            vec![step(|w| {
+                w.global::<PortfolioData>().set_region_detail(false);
+                show(w, 1);
+            })],
+        ),
+        (
+            "transactie-formulier",
+            vec![step(|w| {
+                let id = newest_trade(w);
+                w.global::<TxData>().invoke_edit(id);
+            })],
+        ),
+        (
+            "transactie-fout",
+            vec![step(|w| {
+                let form = w.global::<FormData>();
+                form.invoke_cancel();
+                w.global::<TxData>().invoke_add();
+                form.set_instrument(0);
+                form.invoke_instrument_changed();
+                form.set_side(1);
+                form.set_quantity("1000".into());
+                form.set_price("112,50".into());
+                form.invoke_changed();
+                form.invoke_save();
+            })],
+        ),
+        (
+            "verwijderen",
+            vec![step(|w| {
+                w.global::<FormData>().invoke_cancel();
+                let id = newest_trade(w);
+                w.global::<TxData>().invoke_remove(id);
+            })],
+        ),
+        (
+            "belasting",
+            vec![step(|w| {
+                w.global::<AppData>().invoke_cancel_delete();
+                show(w, 2);
+                let tax = w.global::<TaxData>();
+                if is_closed(&tax.get_sales()) {
+                    tax.invoke_toggle_sale(0);
+                }
+            })],
+        ),
+        (
+            "simulatie",
+            vec![step(|w| {
+                show(w, 3);
+                let sim = w.global::<SimData>();
+                sim.set_position(0);
+                sim.invoke_position_changed();
+                sim.set_quantity("5".into());
+                sim.invoke_calculate();
+            })],
+        ),
+        (
+            "beheer",
+            vec![step(|w| {
+                show(w, 4);
+                tall(w);
+            })],
+        ),
+        (
+            "beheer-formulieren",
+            vec![step(|w| {
+                let admin = w.global::<AdminData>();
+                let accounts = admin.get_accounts().rows;
+                admin.invoke_edit_account(accounts.row_data(0).map_or(0, |r| r.id));
+                let account = w.global::<AccountForm>();
+                account.set_second(0);
+                account.invoke_second_chosen();
+                admin.invoke_add_etf();
+                let etf = w.global::<EtfForm>();
+                etf.set_isin("XX12".into());
+                etf.set_name("Demo Nieuw".into());
+                etf.invoke_save();
+                admin.invoke_add_year();
+                let price = w.global::<PriceForm>();
+                price.set_price("12,5".into());
+                price.invoke_save();
+            })],
+        ),
+        (
+            "beheer-persoon",
+            vec![step(|w| {
+                w.global::<AccountForm>().invoke_cancel();
+                w.global::<EtfForm>().invoke_cancel();
+                w.global::<YearForm>().invoke_cancel();
+                w.global::<PriceForm>().set_etf(1);
+                w.global::<PriceForm>().set_price("113,20".into());
+                w.global::<PriceForm>().invoke_save();
+                w.global::<AdminData>().invoke_add_person();
+            })],
+        ),
+        (
+            "over",
+            vec![step(|w| {
+                w.global::<PersonForm>().invoke_cancel();
+                short(w);
+                show(w, 5);
+            })],
+        ),
+    ]
+}
+
+fn save_png(window: &MainWindow, path: &Path) -> Result<(), Box<dyn Error>> {
+    let shot = window.window().take_snapshot()?;
+    let mut encoder = png::Encoder::new(
+        BufWriter::new(File::create(path)?),
+        shot.width(),
+        shot.height(),
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.write_header()?.write_image_data(shot.as_bytes())?;
+    Ok(())
+}
+
+struct Shot {
+    file: String,
+    app: Rc<App>,
+    steps: Vec<Step>,
+}
+
+/// Runs one step per tick; a snapshot is taken a tick after its step, once laid out.
+fn run(shots: Vec<Shot>) -> Result<(), Box<dyn Error>> {
+    let timer = Timer::default();
+    let next = Cell::new(0);
+    timer.start(TimerMode::Repeated, Duration::from_millis(400), move || {
+        let tick = next.replace(next.get() + 1);
+        let Some(shot) = shots.get(tick / 2) else {
+            let _ = slint::quit_event_loop();
+            return;
+        };
+        if tick.is_multiple_of(2) {
+            shot.steps.iter().for_each(|s| s(&shot.app));
+        } else if let Err(e) = save_png(&shot.app.window, Path::new(&shot.file)) {
+            eprintln!("{}: {e}", shot.file);
+            FAILED.store(true, Ordering::Relaxed);
+        }
+    });
+    slint::run_event_loop()?;
+    Ok(())
+}
+
+fn open(database: &Path, width: u32) -> Result<Rc<App>, Box<dyn Error>> {
+    let app = App::open(database)?;
+    app.window.window().set_size(PhysicalSize::new(width, 1100));
+    app.window.show()?;
+    Ok(Rc::new(app))
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let out = PathBuf::from(std::env::args_os().nth(1).ok_or("output directory?")?);
+    let width: u32 = std::env::args().nth(2).map_or(Ok(1400), |w| w.parse())?;
+    std::fs::create_dir_all(&out)?;
+    let scratch = std::env::temp_dir().join(format!("meritax-shots-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch)?;
+    let database = scratch.join("demo.db");
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../store/tests/data/sample.json");
+
+    let app = open(&database, width)?;
+    let empty = open(&scratch.join("empty.db"), width)?;
+
+    let mut shots: Vec<Shot> = Vec::new();
+    let mut add = |app: &Rc<App>, name: &str, scheme: &str, steps: Vec<Step>| {
+        let file = out.join(format!("{name}-{scheme}.png"));
+        shots.push(Shot {
+            file: file.display().to_string(),
+            app: app.clone(),
+            steps,
+        });
+    };
+    let scheme = |dark: bool| step(move |w| w.invoke_set_scheme(dark));
+    add(&app, "eerste-start", "licht", vec![scheme(false)]);
+    add(&app, "eerste-start", "donker", vec![scheme(true)]);
+    let open_start = || step(|w| w.global::<StartData>().set_open(true));
+    add(
+        &empty,
+        "leeg-beginnen",
+        "donker",
+        vec![scheme(true), open_start()],
+    );
+    add(&empty, "leeg-beginnen", "licht", vec![scheme(false)]);
+    add(
+        &empty,
+        "leeg-etf",
+        "licht",
+        vec![step(start_and_add_etf), step(add_joint_account)],
+    );
+    add(
+        &empty,
+        "leeg-portefeuille",
+        "licht",
+        vec![step(buy_and_price)],
+    );
+    let import: Step = Box::new(move |app| app.import(&sample));
+    add(&app, "import", "donker", vec![import]);
+    add(&app, "import", "licht", vec![scheme(false)]);
+    // the sale goes in through the store, as another program would write it
+    let db = database.clone();
+    let sale: Step = Box::new(move |app| {
+        if let Err(e) = add_demo_sale(&db) {
+            eprintln!("demo sale: {e}");
+        }
+        app.reload();
+    });
+    let mut first = Some(sale);
+    for (dark, label) in [(false, "licht"), (true, "donker")] {
+        for (name, mut steps) in screens() {
+            steps.insert(0, scheme(dark));
+            if let Some(sale) = first.take() {
+                steps.insert(0, sale);
+            }
+            add(&app, name, label, steps);
+        }
+    }
+    run(shots)?;
+    std::fs::remove_dir_all(scratch)?;
+    if FAILED.load(Ordering::Relaxed) {
+        return Err("the screenshot run had failures".into());
+    }
+    Ok(())
+}

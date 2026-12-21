@@ -1,0 +1,18 @@
+[package]
+name = "meritax-core"
+description = "Belgian capital gains tax engine: FIFO matching, gains and yearly tax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+rust_decimal.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rust_decimal_macros.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,244 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, Kpi, Page, TextField, ErrorText, ErrorBanner } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+
+export struct KpiData {
+    label: string,
+    value: string,
+    sub: string,
+    tone: int,
+}
+
+export struct RegionBar {
+    name: string,
+    // 0..1
+    fraction: float,
+    percent: string,
+    value: string,
+}
+
+export global PortfolioData {
+    in-out property <string> subtitle;
+    in-out property <[KpiData]> kpis;
+    in-out property <[RegionBar]> regions;
+    in-out property <string> region-note;
+    in-out property <TableData> region-table;
+    in-out property <bool> region-detail;
+    in-out property <TableData> positions;
+    in-out property <int> position-count;
+    in-out property <string> price-failures;
+    // first run
+    in-out property <bool> empty;
+    in-out property <string> import-error;
+    in-out property <bool> imported;
+    in-out property <string> import-summary;
+    in-out property <bool> import-ok;
+    in-out property <TableData> import-table;
+    in-out property <[string]> needs-review;
+    callback sort(int);
+    callback toggle(int);
+    callback import-file();
+    callback close-import();
+}
+
+// Starting without a file: the first person and their account.
+export global StartData {
+    in-out property <bool> open;
+    in-out property <string> person;
+    in-out property <string> account;
+    in-out property <string> broker;
+    in-out property <string> error;
+    callback save();
+}
+
+component StartForm inherits VerticalLayout {
+    public function focus-first() { person.focus(); }
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 12px;
+        person := TextField {
+            label: "Je naam";
+            text <=> StartData.person;
+            accepted => { StartData.save(); }
+        }
+        TextField {
+            label: "Naam van de rekening";
+            placeholder: "bv. Effectenrekening";
+            text <=> StartData.account;
+            accepted => { StartData.save(); }
+        }
+        TextField {
+            label: "Bank of broker";
+            text <=> StartData.broker;
+            accepted => { StartData.save(); }
+        }
+    }
+    if StartData.error != "": ErrorText { text: StartData.error; }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Button {
+            primary: true;
+            text: "Aanmaken";
+            clicked => { StartData.save(); }
+        }
+        Button {
+            text: "Annuleren";
+            clicked => { StartData.open = false; }
+        }
+    }
+}
+
+component Bar inherits HorizontalLayout {
+    in property <RegionBar> bar;
+    spacing: 12px;
+    Label {
+        width: 170px;
+        text: bar.name;
+        font-size: 13px;
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Rectangle {
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.chip;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(bar.fraction, 0, 1);
+                height: parent.height;
+                border-radius: 5px;
+                background: Theme.accent;
+            }
+        }
+    }
+    Label {
+        width: 60px;
+        text: bar.percent;
+        font-size: 13px;
+        horizontal-alignment: right;
+    }
+    Muted {
+        width: 100px;
+        text: bar.value;
+        horizontal-alignment: right;
+    }
+}
+
+component FirstRun inherits Card {
+    title: "Welkom";
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        Label {
+            text: "De database is nog leeg. Importeer het bestand transacties.json van de oude pagina (het bestand zelf wordt niet gewijzigd), of begin leeg.";
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Button {
+                primary: true;
+                text: "Importeer transacties.json";
+                clicked => { PortfolioData.import-file(); }
+            }
+            Button {
+                text: "Leeg beginnen";
+                enabled: !StartData.open;
+                clicked => { StartData.open = true; }
+            }
+        }
+        if PortfolioData.import-error != "": ErrorText { text: PortfolioData.import-error; }
+        if StartData.open: StartForm {
+            init => { self.focus-first(); }
+        }
+    }
+}
+
+component ImportResult inherits Card {
+    title: "Resultaat van de import";
+    note: "oud = transacties.json · nieuw = deze database";
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 16px;
+            padding-bottom: 8px;
+            Label {
+                text: PortfolioData.import-summary;
+                color: PortfolioData.import-ok ? Theme.pos : Theme.neg;
+                wrap: word-wrap;
+            }
+        }
+        Table { data: PortfolioData.import-table; }
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 8px;
+            spacing: 4px;
+            if PortfolioData.needs-review.length > 0: Label {
+                text: "Nog na te kijken (geen wisselkoers):";
+                font-weight: 600;
+            }
+            for item in PortfolioData.needs-review: Label {
+                text: "• " + item;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: "Sluiten";
+                    clicked => { PortfolioData.close-import(); }
+                }
+            }
+        }
+    }
+}
+
+export component PortfolioScreen inherits Page {
+    in property <string> error;
+    if root.error != "": ErrorBanner { text: root.error; }
+    if PortfolioData.price-failures != "": ErrorBanner { text: PortfolioData.price-failures; }
+    if PortfolioData.empty: FirstRun { }
+    if PortfolioData.imported: ImportResult { }
+    if !PortfolioData.empty: Muted { text: PortfolioData.subtitle; wrap: word-wrap; }
+    if !PortfolioData.empty: HorizontalLayout {
+        spacing: 12px;
+        for kpi in PortfolioData.kpis: Kpi {
+            label: kpi.label;
+            value: kpi.value;
+            sub: kpi.sub;
+            tone: kpi.tone;
+            preferred-width: 0px;
+        }
+    }
+    if !PortfolioData.empty: Card {
+        title: "Regioverdeling";
+        note: PortfolioData.region-note;
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 8px;
+            for bar in PortfolioData.regions: Bar { bar: bar; }
+            HorizontalLayout {
+                alignment: end;
+                Button {
+                    flat: true;
+                    text: PortfolioData.region-detail ? "▾ per ETF verbergen" : "▸ per ETF tonen";
+                    clicked => { PortfolioData.region-detail = !PortfolioData.region-detail; }
+                }
+            }
+        }
+        if PortfolioData.region-detail: Table { data: PortfolioData.region-table; }
+    }
+    if !PortfolioData.empty: Card {
+        title: "Posities (" + PortfolioData.position-count + ")";
+        note: "Klik op ▸ voor de transacties per positie";
+        Table {
+            data: PortfolioData.positions;
+            expandable: true;
+            empty-text: "Geen open posities.";
+            sort(column) => { PortfolioData.sort(column); }
+            toggle(row) => { PortfolioData.toggle(row); }
+        }
+    }
+}

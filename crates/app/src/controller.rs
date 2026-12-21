@@ -1,0 +1,198 @@
+//! State and callbacks: reads the store, calls the view functions and fills the window.
+
+mod admin;
+mod convert;
+mod prices;
+mod screens;
+mod trades;
+
+use std::cell::{RefCell, RefMut};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::mpsc::Receiver;
+
+use chrono::{Datelike, Local, NaiveDate};
+use meritax_core::{Portfolio, Report, TradeId, calculate};
+use meritax_store::{Allocation, PriceRefresh, Quote, Result as StoreResult, Store, default_path};
+use slint::ComponentHandle;
+
+use crate::view::Sort;
+use crate::{AboutData, AppData, ErrorWindow, MainWindow, errors};
+
+/// Everything read from the store, and what the engine makes of it.
+#[derive(Default)]
+struct Data {
+    portfolio: Portfolio,
+    report: Report,
+    quotes: Vec<Quote>,
+    allocations: Vec<Allocation>,
+    empty: bool,
+}
+
+struct State {
+    store: Store,
+    data: Data,
+    position_sort: Sort,
+    transaction_sort: Sort,
+    /// Keys of the position and sale rows as shown, and which of them are open.
+    position_keys: Vec<(i64, i64)>,
+    sale_keys: Vec<(i64, i64)>,
+    open_positions: HashSet<(i64, i64)>,
+    open_sales: HashSet<(i64, i64)>,
+    /// The stored trade being edited; `None` while adding one.
+    editing: Option<meritax_core::Trade>,
+    deleting: Option<TradeId>,
+    prices: Option<Receiver<StoreResult<PriceRefresh>>>,
+    forms: admin::Editing,
+}
+
+pub struct Controller {
+    ui: slint::Weak<MainWindow>,
+    state: RefCell<State>,
+}
+
+fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+/// The last income year to report: this year, or later if trades are dated ahead.
+fn until_year(portfolio: &Portfolio) -> i32 {
+    let last_trade = portfolio.trades.iter().map(|t| t.trade_date.year()).max();
+    today().year().max(last_trade.unwrap_or_default()).max(2026)
+}
+
+impl Controller {
+    fn window(&self) -> Option<MainWindow> {
+        self.ui.upgrade()
+    }
+
+    fn state(&self) -> RefMut<'_, State> {
+        self.state.borrow_mut()
+    }
+
+    /// Reads the store again and redraws every screen.
+    fn reload(&self) {
+        let Some(ui) = self.window() else { return };
+        let error = self.state().read().err();
+        ui.global::<AppData>()
+            .set_error(error.unwrap_or_default().into());
+        self.show_portfolio(&ui);
+        self.show_transactions(&ui);
+        self.show_tax(&ui);
+        self.show_simulation(&ui);
+        self.show_admin(&ui);
+        self.refresh_choices(&ui);
+    }
+
+    fn navigate(&self, screen: i32) {
+        if let Some(ui) = self.window() {
+            ui.global::<AppData>().set_screen(screen);
+        }
+    }
+
+    fn backup(&self) {
+        let Some(ui) = self.window() else { return };
+        let result = self.state().store.backup();
+        let about = ui.global::<AboutData>();
+        about.set_status_error(result.is_err());
+        let status = match result {
+            Ok(Some(path)) => format!("Back-up gemaakt: {}", path.display()),
+            Ok(None) => "Deze database staat enkel in het geheugen.".into(),
+            Err(e) => errors::store(&e, &self.state().data.portfolio),
+        };
+        about.set_status(status.into());
+    }
+}
+
+impl State {
+    /// Loads and calculates. On an error, what could be read is kept and the report is empty.
+    fn read(&mut self) -> Result<(), String> {
+        self.data = Data::default();
+        let message = |e| errors::store(&e, &Portfolio::default());
+        self.data.empty = self.store.is_empty().map_err(message)?;
+        self.data.portfolio = self.store.portfolio().map_err(message)?;
+        self.data.quotes = self.store.quotes().map_err(message)?;
+        self.data.allocations = self.store.allocations().map_err(message)?;
+        let portfolio = &self.data.portfolio;
+        self.data.report = calculate(portfolio, until_year(portfolio))
+            .map_err(|e| errors::engine(&e, portfolio))?;
+        Ok(())
+    }
+}
+
+/// The window and its controller.
+pub struct App {
+    pub window: MainWindow,
+    controller: Rc<Controller>,
+}
+
+impl App {
+    /// Opens the database and fills the window. The message is meant for the user.
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let store = Store::open(path).map_err(|e| {
+            format!(
+                "{}\n{}",
+                path.display(),
+                errors::store(&e, &Portfolio::default())
+            )
+        })?;
+        let window = MainWindow::new().map_err(|e| e.to_string())?;
+        let about = window.global::<AboutData>();
+        about.set_version(env!("CARGO_PKG_VERSION").into());
+        about.set_database(path.display().to_string().into());
+
+        let sort = |column, ascending| Sort { column, ascending };
+        let controller = Rc::new(Controller {
+            ui: window.as_weak(),
+            state: RefCell::new(State {
+                store,
+                data: Data::default(),
+                position_sort: sort(7, false),
+                transaction_sort: sort(0, false),
+                position_keys: Vec::new(),
+                sale_keys: Vec::new(),
+                open_positions: HashSet::new(),
+                open_sales: HashSet::new(),
+                editing: None,
+                deleting: None,
+                prices: None,
+                forms: Default::default(),
+            }),
+        });
+        controller.bind(&window);
+        controller.reload();
+        Ok(App { window, controller })
+    }
+
+    /// Reads the database again.
+    pub fn reload(&self) {
+        self.controller.reload();
+    }
+
+    /// The import behind the first-run button, without its file picker.
+    pub fn import(&self, path: &Path) {
+        self.controller.import(path);
+    }
+}
+
+/// `MERITAX_DB`, or the default location.
+fn database_path() -> Result<PathBuf, String> {
+    match std::env::var_os("MERITAX_DB") {
+        Some(path) if !path.is_empty() => Ok(path.into()),
+        _ => default_path().map_err(|e| errors::store(&e, &Portfolio::default())),
+    }
+}
+
+fn show_error(message: String) -> Result<(), slint::PlatformError> {
+    let window = ErrorWindow::new()?;
+    window.set_message(message.into());
+    window.run()
+}
+
+pub fn run() -> Result<(), slint::PlatformError> {
+    match database_path().and_then(|path| App::open(&path)) {
+        Ok(app) => app.window.run(),
+        Err(message) => show_error(message),
+    }
+}

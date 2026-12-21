@@ -1,0 +1,555 @@
+use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+
+use super::*;
+
+fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
+
+fn instrument_value() -> Instrument {
+    Instrument {
+        id: 0,
+        isin: "XX0000000009".into(),
+        ticker: Some("T.AS".into()),
+        name: "Test".into(),
+        category: "Equity".into(),
+        ter_pct: Some(dec!(0.12)),
+        holds_bonds: false,
+        close_2025: Some(Close2025 {
+            price_eur: dec!(100.123456789012345678),
+            date: day(2025, 12, 30),
+            source: "test".into(),
+        }),
+    }
+}
+
+/// A person, an account and an instrument.
+fn seed(store: &mut Store) -> (AccountId, InstrumentId) {
+    let person = insert_person(&store.conn, "Ik").unwrap();
+    let account = Account {
+        id: 0,
+        name: "A".into(),
+        broker: "B".into(),
+        owners: vec![OwnerShare {
+            person_id: person,
+            share: Decimal::ONE,
+        }],
+    };
+    let account = insert_account(&store.conn, &account).unwrap();
+    let instrument = store.add_instrument(&instrument_value()).unwrap();
+    (account, instrument)
+}
+
+fn buy(account_id: AccountId, instrument_id: InstrumentId, quantity: Decimal) -> Trade {
+    Trade {
+        id: 0,
+        account_id,
+        instrument_id,
+        order_date: Some(day(2026, 1, 4)),
+        trade_date: day(2026, 1, 5),
+        side: Side::Buy,
+        quantity,
+        price: dec!(101.000000000000000001),
+        currency: Currency::Eur,
+        fx_rate: None,
+        fees_eur: Some(dec!(0)),
+        net_eur: Some(dec!(1010.55)),
+        tax_withheld_eur: None,
+        reference: Some("R".into()),
+    }
+}
+
+fn sell(account: AccountId, instrument: InstrumentId, quantity: Decimal) -> Trade {
+    Trade {
+        side: Side::Sell,
+        trade_date: day(2026, 2, 5),
+        ..buy(account, instrument, quantity)
+    }
+}
+
+fn file_db() -> (tempfile::TempDir, PathBuf) {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("sub").join("meritax.db");
+    (folder, path)
+}
+
+#[test]
+fn new_database_has_only_the_2026_parameters() {
+    let store = Store::open_in_memory().unwrap();
+    assert!(store.is_empty().unwrap());
+    assert_eq!(
+        store.portfolio().unwrap().tax_years,
+        [TaxYear {
+            year: 2026,
+            rate: dec!(0.10),
+            exemption: dec!(10000),
+            carry_slice: dec!(1000),
+            carry_cap: dec!(5000),
+        }]
+    );
+    assert_eq!(store.backup().unwrap(), None);
+}
+
+#[test]
+fn every_table_survives_reopening() {
+    let (_folder, path) = file_db();
+    let mut store = Store::open(&path).unwrap();
+    let (account, instrument) = seed(&mut store);
+    let mut trade = buy(account, instrument, dec!(10.5));
+    trade.currency = Currency::Usd;
+    trade.tax_withheld_eur = Some(dec!(0.01));
+    trade.id = store.add_trade(&trade).unwrap();
+    let opening = OpeningPosition {
+        id: 1,
+        account_id: account,
+        instrument_id: instrument,
+        quantity: dec!(3),
+        average_price_eur: Some(dec!(90.0000000000000001)),
+    };
+    insert_opening(&store.conn, &opening).unwrap();
+    let allocation = Allocation {
+        instrument_id: instrument,
+        country: "Japan".into(),
+        region: "Azië".into(),
+        pct: dec!(33.333333333333333333),
+    };
+    insert_allocation(&store.conn, &allocation).unwrap();
+    let old = Quote {
+        instrument_id: instrument,
+        price_eur: dec!(1),
+        at: Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap(),
+        source: "manual".into(),
+    };
+    let new = Quote {
+        price_eur: dec!(110.1234),
+        at: old.at + TimeDelta::milliseconds(500),
+        source: "yahoo".into(),
+        ..old.clone()
+    };
+    store.save_quotes(&[new.clone(), old]).unwrap();
+    let year = TaxYear {
+        year: 2027,
+        rate: dec!(0.1),
+        exemption: dec!(10123.45),
+        carry_slice: dec!(1010),
+        carry_cap: dec!(5050),
+    };
+    store.set_tax_year(&year).unwrap();
+    store
+        .save_fx_rate(Currency::Usd, trade.trade_date, dec!(1.0871), "ecb")
+        .unwrap();
+    drop(store);
+
+    let store = Store::open(&path).unwrap();
+    assert!(!store.is_empty().unwrap());
+    let portfolio = store.portfolio().unwrap();
+    assert_eq!(portfolio.persons[0].name, "Ik");
+    assert_eq!(portfolio.accounts[0].owners[0].share, Decimal::ONE);
+    let mut expected = instrument_value();
+    expected.id = instrument;
+    assert_eq!(portfolio.instruments, [expected]);
+    // The rate of the trade date is filled in.
+    trade.fx_rate = Some(dec!(1.0871));
+    assert_eq!(portfolio.trades, [trade]);
+    assert_eq!(portfolio.openings, [opening]);
+    assert_eq!(portfolio.tax_years[1], year);
+    assert_eq!(store.allocations().unwrap(), [allocation]);
+    assert_eq!(store.quotes().unwrap(), [new]);
+}
+
+#[test]
+fn own_rate_wins_over_the_saved_one() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, instrument) = seed(&mut store);
+    let mut trade = buy(account, instrument, dec!(1));
+    trade.currency = Currency::Usd;
+    trade.fx_rate = Some(dec!(1.2));
+    store
+        .save_fx_rate(Currency::Usd, trade.trade_date, dec!(1.1), "ecb")
+        .unwrap();
+    store.add_trade(&trade).unwrap();
+    assert_eq!(
+        store.portfolio().unwrap().trades[0].fx_rate,
+        Some(dec!(1.2))
+    );
+    let eur = store.save_fx_rate(Currency::Eur, trade.trade_date, dec!(1), "x");
+    assert!(matches!(eur, Err(StoreError::Invalid(_))));
+}
+
+#[test]
+fn trades_can_be_changed_and_removed() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, instrument) = seed(&mut store);
+    let id = store
+        .add_trade(&buy(account, instrument, dec!(10)))
+        .unwrap();
+    let mut changed = buy(account, instrument, dec!(7));
+    changed.id = id;
+    store.update_trade(&changed).unwrap();
+    assert_eq!(store.portfolio().unwrap().trades, [changed.clone()]);
+    store.delete_trade(id).unwrap();
+    assert!(store.portfolio().unwrap().trades.is_empty());
+    assert!(matches!(
+        store.delete_trade(id),
+        Err(StoreError::NotFound("trade", _))
+    ));
+    assert!(matches!(
+        store.update_trade(&changed),
+        Err(StoreError::NotFound("trade", _))
+    ));
+}
+
+#[test]
+fn overselling_is_rolled_back() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, instrument) = seed(&mut store);
+    let bought = store
+        .add_trade(&buy(account, instrument, dec!(10)))
+        .unwrap();
+    store
+        .add_trade(&sell(account, instrument, dec!(10)))
+        .unwrap();
+    let before = store.portfolio().unwrap();
+
+    let oversold = |result: Result<()>| {
+        assert!(matches!(
+            result,
+            Err(StoreError::Engine(EngineError::Oversold(_)))
+        ));
+    };
+    oversold(
+        store
+            .add_trade(&sell(account, instrument, dec!(1)))
+            .map(drop),
+    );
+    let mut smaller = buy(account, instrument, dec!(5));
+    smaller.id = bought;
+    oversold(store.update_trade(&smaller));
+    oversold(store.delete_trade(bought));
+    assert_eq!(store.portfolio().unwrap(), before);
+}
+
+#[test]
+fn foreign_keys_are_enforced() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, instrument) = seed(&mut store);
+    for trade in [
+        buy(account + 1, instrument, dec!(1)),
+        buy(account, instrument + 1, dec!(1)),
+    ] {
+        assert!(matches!(store.add_trade(&trade), Err(StoreError::Db(_))));
+    }
+    let quote = Quote {
+        instrument_id: instrument + 1,
+        price_eur: dec!(1),
+        at: Utc::now(),
+        source: "manual".into(),
+    };
+    assert!(store.save_quotes(&[quote]).is_err());
+    assert!(store.add_instrument(&instrument_value()).is_err());
+}
+
+#[test]
+fn malformed_stored_values_are_errors() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, instrument) = seed(&mut store);
+    store.add_trade(&buy(account, instrument, dec!(1))).unwrap();
+    for (bad, good) in [
+        ("quantity = 'ten'", "quantity = '1'"),
+        ("trade_date = '05/01/2026'", "trade_date = '2026-01-05'"),
+    ] {
+        let set = |value: &str| {
+            let sql = format!("UPDATE trade SET {value}");
+            store.conn.execute(&sql, []).unwrap();
+        };
+        set(bad);
+        assert!(matches!(store.portfolio(), Err(StoreError::Db(_))));
+        set(good);
+    }
+    assert!(store.portfolio().is_ok());
+}
+
+#[test]
+fn backups_are_readable_and_never_overwritten() {
+    let (_folder, path) = file_db();
+    let mut store = Store::open(&path).unwrap();
+    seed(&mut store);
+    let first = store.backup().unwrap().unwrap();
+    let second = store.backup().unwrap().unwrap();
+    assert_ne!(first, second);
+    assert_eq!(first.parent().unwrap(), path.with_file_name("backups"));
+    let copy = Store::open(&first).unwrap();
+    assert_eq!(copy.portfolio().unwrap(), store.portfolio().unwrap());
+}
+
+#[test]
+fn a_newer_schema_is_refused_untouched() {
+    let (_folder, path) = file_db();
+    drop(Store::open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    conn.pragma_update(None, "user_version", 99).unwrap();
+    drop(conn);
+    let before = fs::read(&path).unwrap();
+    assert!(matches!(
+        Store::open(&path),
+        Err(StoreError::NewerSchema(99))
+    ));
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn an_upgrade_is_backed_up_first() {
+    let (_folder, path) = file_db();
+    let mut store = Store::open(&path).unwrap();
+    seed(&mut store);
+    drop(store);
+    let backups = path.with_file_name("backups");
+    assert!(!backups.exists());
+
+    let next = [MIGRATIONS[0], "CREATE TABLE extra (x TEXT) STRICT;"];
+    drop(Store::open_with(&path, &next).unwrap());
+    let saved: Vec<_> = fs::read_dir(&backups).unwrap().collect();
+    assert_eq!(saved.len(), 1);
+    let old = Connection::open(saved[0].as_ref().unwrap().path()).unwrap();
+    assert_eq!(schema::state(&old, &next).unwrap(), schema::State::Outdated);
+    let now = Connection::open(&path).unwrap();
+    assert_eq!(schema::state(&now, &next).unwrap(), schema::State::Current);
+}
+
+#[test]
+fn default_path_ends_in_the_app_folder() {
+    let path = default_path().unwrap();
+    assert!(path.ends_with(Path::new("meritax").join("meritax.db")));
+}
+
+fn owners(shares: &[(PersonId, Decimal)]) -> Vec<OwnerShare> {
+    shares
+        .iter()
+        .map(|&(person_id, share)| OwnerShare { person_id, share })
+        .collect()
+}
+
+fn invalid_data<T: std::fmt::Debug>(result: Result<T>) {
+    assert!(
+        matches!(result, Err(StoreError::Engine(_))),
+        "expected the engine to refuse: {result:?}"
+    );
+}
+
+#[test]
+fn persons_and_accounts_can_be_added_and_changed() {
+    let mut store = Store::open_in_memory().unwrap();
+    let an = store.add_person("An").unwrap();
+    let bart = store.add_person("Bart").unwrap();
+    store.rename_person(bart, "Bert").unwrap();
+    let mut account = Account {
+        id: 0,
+        name: "Samen".into(),
+        broker: "Demobank".into(),
+        owners: owners(&[(an, dec!(0.5)), (bart, dec!(0.5))]),
+    };
+    account.id = store.add_account(&account).unwrap();
+    let portfolio = store.portfolio().unwrap();
+    assert_eq!(portfolio.persons[1].name, "Bert");
+    assert_eq!(portfolio.accounts, [account.clone()]);
+
+    account.name = "Alleen".into();
+    account.broker = "Voorbeeldbank".into();
+    account.owners = owners(&[(bart, Decimal::ONE)]);
+    store.update_account(&account).unwrap();
+    assert_eq!(store.portfolio().unwrap().accounts, [account]);
+}
+
+#[test]
+fn bad_accounts_and_names_change_nothing() {
+    let mut store = Store::open_in_memory().unwrap();
+    let an = store.add_person("An").unwrap();
+    let mut account = Account {
+        id: 0,
+        name: "A".into(),
+        broker: "Demobank".into(),
+        owners: owners(&[(an, Decimal::ONE)]),
+    };
+    account.id = store.add_account(&account).unwrap();
+    let before = store.portfolio().unwrap();
+
+    let half = Account {
+        owners: owners(&[(an, dec!(0.5))]),
+        ..account.clone()
+    };
+    invalid_data(store.add_account(&half));
+    invalid_data(store.update_account(&half));
+    let nobody = Account {
+        owners: Vec::new(),
+        ..account.clone()
+    };
+    invalid_data(store.update_account(&nobody));
+    let stranger = Account {
+        owners: owners(&[(an + 7, Decimal::ONE)]),
+        ..account.clone()
+    };
+    assert!(store.update_account(&stranger).is_err());
+    let unnamed = Account {
+        name: " ".into(),
+        ..account.clone()
+    };
+    assert!(matches!(
+        store.update_account(&unnamed),
+        Err(StoreError::Blank)
+    ));
+    assert!(matches!(store.add_person(""), Err(StoreError::Blank)));
+    let missing = Account {
+        id: account.id + 1,
+        ..account
+    };
+    assert!(matches!(
+        store.update_account(&missing),
+        Err(StoreError::NotFound("account", _))
+    ));
+    assert!(matches!(
+        store.rename_person(an + 1, "X"),
+        Err(StoreError::NotFound("person", _))
+    ));
+    assert_eq!(store.portfolio().unwrap(), before);
+}
+
+#[test]
+fn starting_empty_works_once() {
+    let mut store = Store::open_in_memory().unwrap();
+    assert!(matches!(
+        store.start_empty("An", "Effecten", ""),
+        Err(StoreError::Blank)
+    ));
+    assert!(store.is_empty().unwrap());
+    store.start_empty("An", "Effecten", "Demobank").unwrap();
+    let portfolio = store.portfolio().unwrap();
+    assert_eq!(portfolio.persons[0].name, "An");
+    assert_eq!(
+        portfolio.accounts[0].owners,
+        owners(&[(portfolio.persons[0].id, Decimal::ONE)])
+    );
+    assert!(matches!(
+        store.start_empty("Bart", "B", "Demobank"),
+        Err(StoreError::NotEmpty)
+    ));
+}
+
+#[test]
+fn instruments_can_be_changed() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (_, id) = seed(&mut store);
+    let changed = Instrument {
+        id,
+        isin: "XX0000000017".into(),
+        ticker: None,
+        name: "Other".into(),
+        category: "Bonds".into(),
+        ter_pct: None,
+        holds_bonds: true,
+        close_2025: Some(Close2025 {
+            price_eur: dec!(7.5),
+            date: day(2025, 12, 31),
+            source: "manual".into(),
+        }),
+    };
+    store.update_instrument(&changed).unwrap();
+    assert_eq!(
+        store.portfolio().unwrap().instruments,
+        std::slice::from_ref(&changed)
+    );
+    let cleared = Instrument {
+        close_2025: None,
+        ..changed.clone()
+    };
+    store.update_instrument(&cleared).unwrap();
+    assert_eq!(store.portfolio().unwrap().instruments, [cleared]);
+
+    let second = store.add_instrument(&instrument_value()).unwrap();
+    let clash = Instrument {
+        id: second,
+        ..changed.clone()
+    };
+    assert!(matches!(
+        store.update_instrument(&clash),
+        Err(StoreError::DuplicateIsin(_))
+    ));
+    assert!(matches!(
+        store.add_instrument(&changed),
+        Err(StoreError::DuplicateIsin(_))
+    ));
+    let missing = Instrument {
+        id: second + 1,
+        isin: "XX0000000025".into(),
+        ..changed
+    };
+    assert!(matches!(
+        store.update_instrument(&missing),
+        Err(StoreError::NotFound("instrument", _))
+    ));
+}
+
+#[test]
+fn an_instrument_change_the_engine_refuses_is_rolled_back() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, instrument) = seed(&mut store);
+    let old = Trade {
+        order_date: None,
+        trade_date: day(2025, 3, 3),
+        ..buy(account, instrument, dec!(2))
+    };
+    store.add_trade(&old).unwrap();
+    store
+        .add_trade(&sell(account, instrument, dec!(1)))
+        .unwrap();
+    let before = store.portfolio().unwrap();
+
+    let mut changed = before.instruments[0].clone();
+    changed.close_2025 = None;
+    invalid_data(store.update_instrument(&changed));
+    changed.close_2025 = Some(Close2025 {
+        price_eur: dec!(0),
+        date: day(2025, 12, 31),
+        source: "manual".into(),
+    });
+    invalid_data(store.update_instrument(&changed));
+    invalid_data(store.add_instrument(&Instrument {
+        isin: "XX0000000017".into(),
+        ..changed
+    }));
+    assert_eq!(store.portfolio().unwrap(), before);
+}
+
+#[test]
+fn tax_years_are_checked() {
+    let mut store = Store::open_in_memory().unwrap();
+    let before = store.portfolio().unwrap();
+    let mut year = before.tax_years[0].clone();
+    year.rate = dec!(1.5);
+    invalid_data(store.set_tax_year(&year));
+    year.rate = dec!(0.1);
+    year.exemption = dec!(-1);
+    invalid_data(store.set_tax_year(&year));
+    year.year = 2025;
+    assert!(matches!(
+        store.set_tax_year(&year),
+        Err(StoreError::TaxYearOutOfRange(2025))
+    ));
+    assert_eq!(store.portfolio().unwrap(), before);
+}
+
+#[test]
+fn an_exchange_rate_the_engine_refuses_is_not_saved() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, instrument) = seed(&mut store);
+    let trade = Trade {
+        currency: Currency::Usd,
+        fx_rate: None,
+        ..buy(account, instrument, dec!(1))
+    };
+    store.add_trade(&trade).unwrap();
+    let before = store.portfolio().unwrap();
+    invalid_data(store.save_fx_rate(Currency::Usd, trade.trade_date, dec!(1e-9), "x"));
+    assert_eq!(store.portfolio().unwrap(), before);
+}

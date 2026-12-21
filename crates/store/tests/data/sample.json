@@ -1,0 +1,226 @@
+{
+  "etfs": [
+    {
+      "isin": "XX0000000001",
+      "ticker": "DEMO1.AS",
+      "naam": "Demo World",
+      "justetf_naam": "Demo World (Acc)",
+      "categorie": "Equity, World",
+      "ter_pct": 0.2,
+      "beurs": null,
+      "koers_eur": 110.5,
+      "slotkoers_2025": {
+        "koers_eur": 100.25,
+        "datum": "2025-12-31",
+        "bron": "voorbeeld"
+      },
+      "landen": [
+        {
+          "land": "Verenigde Staten",
+          "regio": "Noord-Amerika",
+          "pct": 70.5
+        },
+        {
+          "land": "Japan",
+          "regio": "Overige (ontwikkeld)",
+          "pct": 10
+        },
+        {
+          "land": "Frankrijk",
+          "regio": "Europa",
+          "pct": 19.5
+        }
+      ],
+      "regios": {
+        "Noord-Amerika": 70.5,
+        "Overige (ontwikkeld)": 10,
+        "Europa": 19.5
+      }
+    },
+    {
+      "isin": "XX0000000002",
+      "ticker": "DEMO2.DE",
+      "naam": "Demo Small Cap",
+      "justetf_naam": "Demo Small Cap (Acc)",
+      "categorie": "Equity, World, Small Cap",
+      "ter_pct": 0.35,
+      "beurs": null,
+      "koers_eur": 8,
+      "slotkoers_2025": {
+        "koers_eur": 7.123,
+        "datum": "2025-12-30",
+        "bron": "voorbeeld"
+      },
+      "landen": [
+        {
+          "land": "Verenigde Staten",
+          "regio": "Noord-Amerika",
+          "pct": 60
+        },
+        {
+          "land": "China",
+          "regio": "Groeimarkten",
+          "pct": 40
+        }
+      ],
+      "regios": {
+        "Noord-Amerika": 60,
+        "Groeimarkten": 40
+      }
+    },
+    {
+      "isin": "XX0000000003",
+      "ticker": "DEMO3.AS",
+      "naam": "Demo Dollar",
+      "justetf_naam": "Demo Dollar (Acc)",
+      "categorie": "Equity, United States",
+      "ter_pct": 0.07,
+      "beurs": null,
+      "koers_eur": 46.2,
+      "landen": [
+        {
+          "land": "Verenigde Staten",
+          "regio": "Noord-Amerika",
+          "pct": 100
+        }
+      ],
+      "regios": {
+        "Noord-Amerika": 100
+      }
+    }
+  ],
+  "portefeuille": {
+    "stand_op": "2026-06-30",
+    "posities": [
+      {
+        "isin": "XX0000000001",
+        "aantal": 15,
+        "aantal_in_historiek": 15,
+        "aantal_ouder": 0,
+        "gemiddelde_aankoopkoers": 94.667,
+        "koers_munt": "EUR",
+        "waarde_eur": 1657.5,
+        "broker": "Demobank",
+        "fiscale_aanschafwaarde_eur": 1525.12,
+        "transacties": [
+          {
+            "orderdatum": null,
+            "uitvoeringsdatum": "2025-12-31",
+            "type": "aankoop",
+            "synthetisch": true,
+            "aantal": 10,
+            "prijs_per_stuk": 100.25,
+            "prijs_munt": "EUR",
+            "bruto_bedrag": 1002.5,
+            "netto_bedrag_eur": 1002.5,
+            "kosten_eur": null,
+            "referentie": null,
+            "gemiddelde_aankoopkoers": 90.0,
+            "aankoopwaarde_eur": 900.0,
+            "koers_bron": "slotkoers 2025-12-31 voorbeeld",
+            "fiscale_aanschafkoers": 100.25,
+            "fiscale_aanschafwaarde_eur": 1002.5,
+            "fiscale_bron": "slotkoers 2025-12-31 voorbeeld"
+          },
+          {
+            "orderdatum": "2026-02-03",
+            "uitvoeringsdatum": "2026-02-03",
+            "type": "aankoop",
+            "aantal": 5,
+            "prijs_per_stuk": 104.0,
+            "prijs_munt": "EUR",
+            "bruto_bedrag": 520.0,
+            "netto_bedrag_eur": 522.62,
+            "kosten_eur": 2.62,
+            "referentie": "DEMO-1",
+            "fiscale_aanschafkoers": 104.0,
+            "fiscale_aanschafwaarde_eur": 522.62,
+            "fiscale_bron": "werkelijke aankoop (netto incl. kosten)"
+          }
+        ],
+        "investering_bank_eur": 1420.0
+      },
+      {
+        "isin": "XX0000000002",
+        "aantal": 100,
+        "aantal_in_historiek": 100,
+        "aantal_ouder": 0,
+        "gemiddelde_aankoopkoers": 6.5,
+        "koers_munt": "EUR",
+        "investering_eur": 650.0,
+        "waarde_eur": 800.0,
+        "broker": "Voorbeeldbank",
+        "fiscale_aanschafwaarde_eur": 712.3,
+        "transacties": [
+          {
+            "orderdatum": null,
+            "uitvoeringsdatum": "2025-12-31",
+            "type": "aankoop",
+            "synthetisch": true,
+            "aantal": 60,
+            "prijs_per_stuk": 7.123,
+            "prijs_munt": "EUR",
+            "bruto_bedrag": 427.38,
+            "netto_bedrag_eur": 427.38,
+            "kosten_eur": null,
+            "referentie": null,
+            "gemiddelde_aankoopkoers": 6.5,
+            "aankoopwaarde_eur": 390.0,
+            "koers_bron": "slotkoers 2025-12-31 voorbeeld",
+            "fiscale_aanschafkoers": 7.123,
+            "fiscale_aanschafwaarde_eur": 427.38,
+            "fiscale_bron": "slotkoers 2025-12-31 voorbeeld"
+          },
+          {
+            "orderdatum": "2025-11-05",
+            "uitvoeringsdatum": "2025-11-05",
+            "type": "aankoop",
+            "aantal": 40,
+            "prijs_per_stuk": 6.5,
+            "prijs_munt": "EUR",
+            "bruto_bedrag": 260.0,
+            "netto_bedrag_eur": 262.31,
+            "kosten_eur": 2.31,
+            "referentie": "DEMO-2",
+            "fiscale_aanschafkoers": 7.123,
+            "fiscale_aanschafwaarde_eur": 284.92,
+            "fiscale_bron": "slotkoers 2025-12-31 voorbeeld"
+          }
+        ],
+        "investering_bank_eur": null
+      },
+      {
+        "isin": "XX0000000003",
+        "aantal": 20,
+        "aantal_in_historiek": 20,
+        "aantal_ouder": 0,
+        "gemiddelde_aankoopkoers": 50.0,
+        "koers_munt": "USD",
+        "waarde_eur": 924.0,
+        "broker": "Demobank",
+        "fiscale_aanschafwaarde_eur": 853.02,
+        "transacties": [
+          {
+            "orderdatum": "2026-03-10",
+            "uitvoeringsdatum": "2026-03-10",
+            "type": "aankoop",
+            "aantal": 20,
+            "prijs_per_stuk": 50.0,
+            "prijs_munt": "USD",
+            "bruto_bedrag": 1000.0,
+            "netto_bedrag_eur": 853.02,
+            "kosten_eur": null,
+            "referentie": "DEMO-3",
+            "fiscale_aanschafkoers": 42.651,
+            "fiscale_aanschafwaarde_eur": 853.02,
+            "fiscale_bron": "werkelijke aankoop (netto incl. kosten)"
+          }
+        ],
+        "gemiddelde_aankoopkoers_eur": 42.5,
+        "waarde_usd": 1080.0,
+        "investering_bank_usd": 1000.0,
+        "investering_bank_eur": 850.0
+      }
+    ]
+  }
+}

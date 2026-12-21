@@ -1,0 +1,48 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, Page, ErrorBanner } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+
+export global TaxData {
+    in-out property <TableData> years;
+    in-out property <TableData> sales;
+    in-out property <string> status;
+    in-out property <bool> status-error;
+    callback toggle-sale(int);
+    callback export-csv();
+}
+
+export component TaxScreen inherits Page {
+    in property <string> error;
+    if root.error != "": ErrorBanner { text: root.error; }
+    HorizontalLayout {
+        spacing: 12px;
+        Label {
+            text: TaxData.status;
+            color: TaxData.status-error ? Theme.neg : Theme.muted;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+        Button {
+            text: "CSV exporteren";
+            clicked => { TaxData.export-csv(); }
+        }
+    }
+    Card {
+        title: "Per persoon en jaar";
+        note: "meerwaarden zonder kosten · elk zijn deel van gezamenlijke rekeningen";
+        Table {
+            data: TaxData.years;
+            empty-text: "Nog geen gegevens.";
+        }
+    }
+    Card {
+        title: "Verkopen";
+        note: "Klik op ▸ voor de gebruikte aankopen (eerst in, eerst uit)";
+        Table {
+            data: TaxData.sales;
+            expandable: true;
+            empty-text: "Nog geen verkopen sinds 2026.";
+            toggle(row) => { TaxData.toggle-sale(row); }
+        }
+    }
+}
