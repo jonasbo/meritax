@@ -15,7 +15,7 @@ use super::tax::person_name;
 use super::*;
 use crate::format;
 
-const BOX: f64 = 1000.0;
+pub(super) const BOX: f64 = 1000.0;
 /// More points than this would not be visible.
 const MAX_POINTS: usize = 600;
 const MONTHS: [&str; 12] = [
@@ -80,7 +80,7 @@ pub struct Growth {
     pub since: String,
 }
 
-fn float(value: Decimal) -> f64 {
+pub(super) fn float(value: Decimal) -> f64 {
     value.to_f64().unwrap_or_default()
 }
 
@@ -100,7 +100,7 @@ pub fn signed_percent(fraction: Decimal) -> String {
 }
 
 /// Round values around `low..=high`, about five of them.
-fn round_steps(low: f64, high: f64) -> Vec<f64> {
+pub(super) fn round_steps(low: f64, high: f64) -> Vec<f64> {
     let span = if high > low {
         high - low
     } else {
@@ -159,9 +159,9 @@ fn date_ticks(dates: &[NaiveDate]) -> Vec<Tick> {
         .collect()
 }
 
-type Xy = (f64, f64);
+pub(super) type Xy = (f64, f64);
 
-fn polyline(points: &[Xy]) -> String {
+pub(super) fn polyline(points: &[Xy]) -> String {
     let mut path = String::new();
     for (i, (x, y)) in points.iter().enumerate() {
         let _ = write!(path, "{} {x:.2} {y:.2} ", if i == 0 { 'M' } else { 'L' });

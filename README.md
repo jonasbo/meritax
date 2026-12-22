@@ -13,6 +13,8 @@ It is a calculation aid, not tax advice.
 - Values units bought before 2026 at the closing price of 31 December 2025, or at a higher average purchase price for sales until the end of 2030.
 - Applies losses, the yearly exemption and the carried-over exemption per person, and splits joint accounts.
 - Shows what a sale would cost in tax before you make it.
+- Compares your mix of regions, emerging markets, gold and silver with a target, and suggests what to buy with your next deposit.
+- Projects the portfolio from a monthly deposit and an expected return, after tax and inflation.
 - Plans the year end: which units to sell and buy back so that their gain uses up your exemption, what that costs, and how likely later tax must be for it to pay off.
 - Knows the stock exchange tax per ETF (0.12%, 0.35% or 1.32%), and marks it as estimated until you fill it in.
 - Exports the sales and yearly results as CSV.
@@ -43,6 +45,14 @@ The value of each day is the units held times that day's closing price. Without 
 A dollar transaction without a rate of its own uses the ECB's reference rate of its execution date, or of the last working day before it. The rate you type always wins. Until a rate is known, the cost is estimated from the net amount.
 
 Enter transactions and the closing price of 2025 as they were on their own day. A split changes everything before its date. "Koersen bijwerken" records the splits that Yahoo reports and applies them; under "Beheer" you can add one, or stop one from applying when your transactions already are in new units. A reported split that would leave too few units for a sale you recorded is not applied. Units after a reverse split are rounded to 6 decimals.
+
+## The target mix
+
+An ETF counts for each region by its stored split, which you can change under "Beheer". A fund without a split counts as gold or silver if its name or category says so, unless it is about mining. The suggestion only buys, in whole units, and picks the combination with the smallest squared distance to the target. Fees and the stock exchange tax are left out.
+
+## The projection
+
+Every year has the same return, so it is a calculation and not a forecast. The tax is what selling everything on that date would cost, with the exemptions per owner. Years without their own amounts under "Beheer" use the latest known ones.
 
 ## Build
 

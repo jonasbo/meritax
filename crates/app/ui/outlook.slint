@@ -1,0 +1,127 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Card, Kpi, Page, TextField, ErrorText, ErrorBanner } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+import { GrowthChart, GrowthPlot, LegendKey } from "charts.slint";
+import { KpiData } from "portfolio.slint";
+
+export global OutlookData {
+    in-out property <string> monthly;
+    in-out property <string> yearly-return;
+    in-out property <string> years;
+    in-out property <string> inflation;
+    in-out property <string> error;
+    in-out property <bool> has-result;
+    in-out property <[KpiData]> kpis;
+    in-out property <GrowthChart> chart;
+    in-out property <int> hovered: -1;
+    in-out property <TableData> scenarios;
+    in-out property <TableData> table;
+    in-out property <string> note;
+    callback edited();
+}
+
+component AssumptionsCard inherits Card {
+    title: "Wat verwacht je?";
+    note: "vertrekt van de huidige waarde van je portefeuille";
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 12px;
+            TextField {
+                label: "Inleg per maand (EUR)";
+                placeholder: "bv. 250";
+                text <=> OutlookData.monthly;
+                edited => { OutlookData.edited(); }
+            }
+            TextField {
+                label: "Rendement per jaar, na fondskosten (%)";
+                text <=> OutlookData.yearly-return;
+                edited => { OutlookData.edited(); }
+            }
+            TextField {
+                label: "Aantal jaren";
+                text <=> OutlookData.years;
+                edited => { OutlookData.edited(); }
+            }
+            TextField {
+                label: "Inflatie per jaar (%)";
+                text <=> OutlookData.inflation;
+                edited => { OutlookData.edited(); }
+            }
+        }
+        if OutlookData.error != "": ErrorText { text: OutlookData.error; }
+    }
+}
+
+component OutlookChart inherits Card {
+    title: "Verwachte groei";
+    note: OutlookData.chart.since;
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 10px;
+        spacing: 8px;
+        GrowthPlot {
+            vertical-stretch: 1;
+            min-height: 220px;
+            name: "Verwachte groei na belasting";
+            chart: OutlookData.chart;
+            hovered <=> OutlookData.hovered;
+            value-label: "Na belasting";
+            invested-label: "Begin en inleg";
+            gain-label: "Groei na belasting";
+        }
+        HorizontalLayout {
+            spacing: 18px;
+            alignment: start;
+            LegendKey { text: "Waarde na belasting"; ink: Theme.accent; }
+            LegendKey { text: "Huidige waarde plus inleg"; ink: Theme.faint; }
+        }
+    }
+}
+
+component ScenarioCard inherits Card {
+    title: "Als het rendement anders uitvalt";
+    Table { data: OutlookData.scenarios; }
+}
+
+component YearCard inherits Card {
+    title: "Verloop";
+    Table { data: OutlookData.table; }
+}
+
+export component OutlookScreen inherits Page {
+    in property <string> error;
+    property <length> gap: 16px;
+    property <length> column: (root.inner - root.gap) / 2;
+    if root.error != "": ErrorBanner { text: root.error; }
+    AssumptionsCard { }
+    if OutlookData.has-result: HorizontalLayout {
+        spacing: root.gap;
+        for kpi in OutlookData.kpis: Kpi {
+            label: kpi.label;
+            value: kpi.value;
+            sub: kpi.sub;
+            tone: kpi.tone;
+            preferred-width: 0px;
+        }
+    }
+    if OutlookData.has-result: OutlookChart { height: max(370px, root.visible-height * 0.4); }
+    if OutlookData.has-result && root.wide: HorizontalLayout {
+        spacing: root.gap;
+        VerticalLayout {
+            width: root.column;
+            alignment: start;
+            ScenarioCard { }
+        }
+        VerticalLayout {
+            width: root.column;
+            alignment: start;
+            YearCard { }
+        }
+    }
+    if OutlookData.has-result && !root.wide: ScenarioCard { }
+    if OutlookData.has-result && !root.wide: YearCard { }
+    if OutlookData.has-result: Muted { text: OutlookData.note; wrap: word-wrap; }
+}

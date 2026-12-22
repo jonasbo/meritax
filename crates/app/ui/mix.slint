@@ -1,0 +1,266 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, Page, TextField, ChoiceField, ErrorText, ErrorBanner, Ui } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+import { CheckBox, LineEdit } from "std-widgets.slint";
+
+export struct MixLine {
+    name: string,
+    value: string,
+    now: string,
+    // 0..1, where 1 is the longest bar
+    bar: float,
+    target-at: float,
+    difference: string,
+    tone: int,
+    after: string,
+}
+
+export struct MixEtf {
+    id: int,
+    name: string,
+    split: string,
+    used: bool,
+}
+
+export global MixData {
+    in-out property <[MixLine]> lines;
+    // what is typed per line; kept apart, so that a redraw does not undo typing
+    in-out property <[string]> targets;
+    in-out property <bool> dirty;
+    in-out property <string> total;
+    in-out property <bool> total-ok;
+    in-out property <bool> has-target;
+    in-out property <bool> has-value;
+    in-out property <string> note;
+    in-out property <string> error;
+    in-out property <string> deposit;
+    // index 0 is one order
+    in-out property <int> max-orders: 1;
+    in-out property <bool> has-advice;
+    in-out property <TableData> orders;
+    in-out property <string> summary;
+    in-out property <string> deposit-error;
+    in-out property <[MixEtf]> etfs;
+    callback target-edited();
+    callback save();
+    callback undo();
+    callback copy-current();
+    callback deposit-edited();
+    callback use-etf(int, bool);
+}
+
+component Head inherits Muted {
+    font-weight: 600;
+}
+
+component MixCard inherits Card {
+    title: "Doelmix";
+    note: MixData.note;
+    property <length> number: 76px;
+    property <length> bar: max(80px, self.width - 32px - 150px - 4 * number - 90px - 6 * 14px);
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 10px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 14px;
+            Head { width: 150px; text: "Regio of metaal"; }
+            Head { width: root.bar; text: "Balk = nu, streepje = doel"; overflow: elide; }
+            Head { width: root.number; text: "Nu"; horizontal-alignment: right; }
+            Head { width: 90px; text: "Doel %"; }
+            Head { width: root.number; text: "Verschil"; horizontal-alignment: right; }
+            Head { width: root.number; text: "Na inleg"; horizontal-alignment: right; }
+            Head { width: root.number; text: "Waarde"; horizontal-alignment: right; }
+        }
+        for line[i] in MixData.lines: HorizontalLayout {
+            spacing: 14px;
+            height: 36px;
+            HorizontalLayout {
+                width: 150px;
+                spacing: 9px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 3px;
+                        background: Theme.series(i);
+                    }
+                }
+                Label { text: line.name; font-size: 13px; overflow: elide; horizontal-stretch: 1; }
+            }
+            Rectangle {
+                width: root.bar;
+                accessible-role: progress-indicator;
+                accessible-label: line.name;
+                accessible-value: line.now;
+                Rectangle {
+                    x: 0;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Theme.chip;
+                }
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(line.bar, 0, 1);
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Theme.series(i);
+                }
+                if MixData.has-target && line.target-at > 0: Rectangle {
+                    x: clamp(parent.width * line.target-at - 1.5px, 0px, parent.width - 3px);
+                    width: 3px;
+                    height: 22px;
+                    border-radius: 1.5px;
+                    background: Theme.text;
+                }
+            }
+            Label { width: root.number; text: line.now; font-size: 13px; font-weight: 600; horizontal-alignment: right; }
+            VerticalLayout {
+                width: 90px;
+                alignment: center;
+                LineEdit {
+                    // narrower than its own minimum
+                    min-width: 60px;
+                    text: MixData.targets[i];
+                    placeholder-text: "0";
+                    accessible-label: "Doel voor " + line.name + " in procent";
+                    enabled: !Ui.modal;
+                    edited(text) => {
+                        MixData.targets[i] = text;
+                        MixData.target-edited();
+                    }
+                    accepted => { MixData.save(); }
+                    changed has-focus => {
+                        if (self.has-focus) { Ui.reveal(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    }
+                }
+            }
+            Label { width: root.number; text: line.difference; font-size: 13px; color: Theme.tone(line.tone); horizontal-alignment: right; }
+            Label { width: root.number; text: line.after == "" ? "–" : line.after; font-size: 13px; horizontal-alignment: right; }
+            Muted { width: root.number; text: line.value; horizontal-alignment: right; }
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 8px;
+            Button {
+                primary: true;
+                text: "Doel opslaan";
+                enabled: MixData.dirty;
+                clicked => { MixData.save(); }
+            }
+            Button {
+                text: "Huidige mix overnemen";
+                enabled: MixData.has-value;
+                clicked => { MixData.copy-current(); }
+            }
+            if MixData.dirty: Button {
+                flat: true;
+                text: "Ongedaan maken";
+                clicked => { MixData.undo(); }
+            }
+            Label {
+                text: MixData.total;
+                color: MixData.total-ok ? Theme.muted : Theme.neg;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                overflow: elide;
+                min-width: 0px;
+            }
+        }
+        if MixData.error != "": ErrorText { text: MixData.error; }
+    }
+}
+
+component DepositCard inherits Card {
+    title: "Volgende inleg";
+    note: "wat kopen om dichter bij je doel te komen, zonder te verkopen";
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            spacing: 12px;
+            TextField {
+                label: "Bedrag (EUR)";
+                placeholder: "bv. 1000";
+                text <=> MixData.deposit;
+                edited => { MixData.deposit-edited(); }
+            }
+            ChoiceField {
+                label: "Verdelen over hoogstens";
+                model: ["1 ETF", "2 ETF's", "3 ETF's"];
+                index <=> MixData.max-orders;
+                selected => { MixData.deposit-edited(); }
+            }
+        }
+        if !MixData.has-target: HorizontalLayout {
+            padding: 16px;
+            padding-top: 0px;
+            Muted { text: "Vul eerst je doel in en sla het op."; wrap: word-wrap; }
+        }
+        if MixData.deposit-error != "": HorizontalLayout {
+            padding: 16px;
+            padding-top: 0px;
+            ErrorText { text: MixData.deposit-error; }
+        }
+        if MixData.has-advice: Table { data: MixData.orders; }
+        if MixData.has-advice: HorizontalLayout {
+            padding: 16px;
+            padding-top: 10px;
+            Muted { text: MixData.summary; wrap: word-wrap; }
+        }
+    }
+}
+
+component EtfCard inherits Card {
+    title: "ETF's om bij te kopen";
+    note: "vink uit wat je niet wil bijkopen";
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 10px;
+        spacing: 4px;
+        if MixData.etfs.length == 0: Muted { text: "Nog geen ETF met een koers en een verdeling."; }
+        for etf in MixData.etfs: HorizontalLayout {
+            spacing: 14px;
+            CheckBox {
+                text: etf.name;
+                checked: etf.used;
+                enabled: !Ui.modal;
+                toggled => { MixData.use-etf(etf.id, self.checked); }
+            }
+            Muted {
+                text: etf.split;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                overflow: elide;
+                min-width: 0px;
+            }
+        }
+        Muted { text: "De verdeling van een ETF pas je aan in Beheer."; wrap: word-wrap; }
+    }
+}
+
+export component MixScreen inherits Page {
+    in property <string> error;
+    property <length> gap: 16px;
+    property <length> column: (root.inner - root.gap) / 2;
+    if root.error != "": ErrorBanner { text: root.error; }
+    if root.wide: HorizontalLayout {
+        spacing: root.gap;
+        VerticalLayout {
+            width: root.column;
+            alignment: start;
+            spacing: root.gap;
+            MixCard { width: root.column; }
+            EtfCard { }
+        }
+        VerticalLayout {
+            width: root.column;
+            alignment: start;
+            DepositCard { }
+        }
+    }
+    if !root.wide: MixCard { width: root.inner; }
+    if !root.wide: DepositCard { }
+    if !root.wide: EtfCard { }
+}

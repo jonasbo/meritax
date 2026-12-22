@@ -17,6 +17,7 @@ export global PortfolioData {
     in-out property <[RegionBar]> regions;
     in-out property <[RegionBar]> countries;
     in-out property <[MonthBar]> months;
+    in-out property <bool> has-regions;
     in-out property <string> region-note;
     in-out property <string> region-total;
     in-out property <TableData> region-table;
@@ -158,13 +159,13 @@ component RegionCard inherits Card {
     note: PortfolioData.region-note;
     VerticalLayout {
         padding-bottom: 10px;
-        if PortfolioData.countries.length == 0: VerticalLayout {
+        if !PortfolioData.has-regions: VerticalLayout {
             alignment: start;
             vertical-stretch: 1;
             padding: 16px;
             Muted { text: "Nog geen regioverdeling bekend."; }
         }
-        if PortfolioData.countries.length > 0: RegionRing {
+        if PortfolioData.has-regions: RegionRing {
             vertical-stretch: 1;
             regions: PortfolioData.regions;
             total: PortfolioData.region-total;

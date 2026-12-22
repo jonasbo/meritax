@@ -54,7 +54,14 @@ export global AccountForm {
     callback cancel();
 }
 
+// The part of an ETF in one region, or in gold or silver.
+export struct SplitField {
+    name: string,
+    percent: string,
+}
+
 export global EtfForm {
+    in-out property <[SplitField]> split;
     in-out property <bool> open;
     in-out property <string> title;
     in-out property <string> save-label;
@@ -322,6 +329,17 @@ component EtfEditor inherits FormBox {
             wrap: word-wrap;
             horizontal-stretch: 1;
             vertical-alignment: bottom;
+        }
+    }
+    Muted { text: "Verdeling in %, samen 100. Laat leeg als je ze niet kent. Een ETF met goud of zilver in de naam wordt vanzelf herkend."; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 12px;
+        for part in EtfForm.split: TextField {
+            label: part.name;
+            placeholder: "0";
+            text: part.percent;
+            edited => { part.percent = self.text; }
+            accepted => { EtfForm.save(); }
         }
     }
     CheckBox {
