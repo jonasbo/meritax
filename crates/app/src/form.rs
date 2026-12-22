@@ -2,7 +2,6 @@
 
 use meritax_core::*;
 use rust_decimal::{Decimal, RoundingStrategy};
-use rust_decimal_macros::dec;
 
 use crate::format;
 
@@ -33,36 +32,51 @@ pub struct Amounts {
     pub net: Option<Decimal>,
 }
 
-/// Belgian stock exchange tax on most ETFs.
-const STOCK_EXCHANGE_TAX: Decimal = dec!(0.0012);
-
 fn cents(amount: Decimal) -> Decimal {
     amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
 }
 
+/// The tax recorded for this ETF, or the likely one.
+pub fn exchange_tax(portfolio: &Portfolio, id: InstrumentId) -> ExchangeTax {
+    portfolio
+        .instruments
+        .iter()
+        .find(|i| i.id == id)
+        .map_or(ExchangeTax::Low, |i| i.exchange_tax_or_guess().0)
+}
+
 /// What the broker itself charged on the account's latest EUR order: the fees minus the tax.
 /// `None` without such an order, or if its fees don't fit the pattern.
-pub fn broker_fee(trades: &[Trade], account_id: AccountId) -> Option<Decimal> {
-    let last = trades
+pub fn broker_fee(portfolio: &Portfolio, account_id: AccountId) -> Option<Decimal> {
+    let last = portfolio
+        .trades
         .iter()
         .filter(|t| t.account_id == account_id && t.currency == Currency::Eur)
         .filter(|t| t.fees_eur.is_some())
         .max_by_key(|t| (t.trade_date, t.id))?;
     let gross = last.quantity.checked_mul(last.price)?;
-    let fee = last.fees_eur? - cents(gross.checked_mul(STOCK_EXCHANGE_TAX)?);
+    let fee = last.fees_eur? - exchange_tax(portfolio, last.instrument_id).on(gross);
     (fee >= Decimal::ZERO).then_some(fee)
+}
+
+/// What an order is likely to cost.
+#[derive(Debug, Clone, Copy)]
+pub struct FeeGuess {
+    pub broker_eur: Decimal,
+    pub exchange_tax: ExchangeTax,
 }
 
 /// Estimated fees of an EUR order: the broker's own fee plus the stock exchange tax.
 pub fn fee_estimate(
-    broker_fee: Option<Decimal>,
+    guess: Option<FeeGuess>,
     currency: Currency,
     gross: Decimal,
 ) -> Option<Decimal> {
-    let fee = broker_fee.filter(|_| currency == Currency::Eur && gross > Decimal::ZERO)?;
-    gross
-        .checked_mul(STOCK_EXCHANGE_TAX)?
-        .checked_add(fee)
+    let guess = guess.filter(|_| currency == Currency::Eur && gross > Decimal::ZERO)?;
+    guess
+        .exchange_tax
+        .on(gross)
+        .checked_add(guess.broker_eur)
         .map(cents)
 }
 
@@ -85,7 +99,7 @@ fn positive(label: &str, text: &str) -> Result<Decimal, String> {
 }
 
 /// `estimate` is off when editing, so that an unknown fee stays unknown.
-pub fn amounts(input: &Input, broker_fee: Option<Decimal>, estimate: bool) -> Amounts {
+pub fn amounts(input: &Input, fee_guess: Option<FeeGuess>, estimate: bool) -> Amounts {
     let number = |text: &str| optional("", text).ok().flatten();
     let gross = number(&input.quantity)
         .zip(number(&input.price))
@@ -93,7 +107,7 @@ pub fn amounts(input: &Input, broker_fee: Option<Decimal>, estimate: bool) -> Am
     let typed = number(&input.fees);
     let guess = gross
         .filter(|_| estimate && input.fees.trim().is_empty())
-        .and_then(|g| fee_estimate(broker_fee, input.currency, g));
+        .and_then(|g| fee_estimate(fee_guess, input.currency, g));
     let fees = typed.or(guess);
     // only EUR trades have a net amount that follows from the price
     let net = number(&input.net).or_else(|| {
@@ -116,7 +130,7 @@ pub fn amounts(input: &Input, broker_fee: Option<Decimal>, estimate: bool) -> Am
 pub fn to_trade(
     input: &Input,
     id: TradeId,
-    broker_fee: Option<Decimal>,
+    fee_guess: Option<FeeGuess>,
     estimate: bool,
 ) -> Result<Trade, String> {
     let account_id = input.account_id.ok_or("Kies een rekening.")?;
@@ -146,7 +160,7 @@ pub fn to_trade(
         Side::Buy => None,
         Side::Sell => optional("Ingehouden belasting", &input.withheld)?,
     };
-    let amounts = amounts(input, broker_fee, estimate);
+    let amounts = amounts(input, fee_guess, estimate);
     let reference = input.reference.trim();
     Ok(Trade {
         id,
@@ -195,6 +209,7 @@ pub fn from_trade(trade: &Trade, official_rate: Option<Decimal>) -> Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_decimal_macros::dec;
 
     fn input() -> Input {
         Input {
@@ -214,7 +229,10 @@ mod tests {
         }
     }
 
-    const FEE: Option<Decimal> = Some(dec!(2));
+    const FEE: Option<FeeGuess> = Some(FeeGuess {
+        broker_eur: dec!(2),
+        exchange_tax: ExchangeTax::Low,
+    });
 
     #[test]
     fn learns_the_broker_fee_from_the_latest_order() {
@@ -227,15 +245,22 @@ mod tests {
             };
             to_trade(&input, id, None, false).unwrap()
         };
-        let trades = [
+        let trades = vec![
             order(1, 1, "03/03/2026", "2,62"),
             order(2, 1, "03/02/2026", "9"),
             order(3, 2, "03/04/2026", "0,10"),
             order(4, 1, "03/05/2026", ""),
         ];
-        assert_eq!(broker_fee(&trades, 1), Some(dec!(2.00)));
-        assert_eq!(broker_fee(&trades, 2), None);
-        assert_eq!(broker_fee(&trades, 3), None);
+        let mut portfolio = Portfolio {
+            trades,
+            ..crate::view::fixtures::data().0
+        };
+        assert_eq!(broker_fee(&portfolio, 1), Some(dec!(2.00)));
+        assert_eq!(broker_fee(&portfolio, 2), None);
+        assert_eq!(broker_fee(&portfolio, 3), None);
+        // at 0.35% the tax alone is 1.82
+        portfolio.instruments[0].exchange_tax = Some(ExchangeTax::Middle);
+        assert_eq!(broker_fee(&portfolio, 1), Some(dec!(0.80)));
     }
 
     #[test]

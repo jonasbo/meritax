@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod charts;
 pub mod import;
+pub mod plan;
 pub mod portfolio;
 pub mod simulate;
 pub mod splits;
@@ -11,7 +12,7 @@ pub mod transactions;
 
 use std::cmp::Ordering;
 
-use meritax_core::{Account, AccountId, Instrument, InstrumentId, Portfolio};
+use meritax_core::{Account, AccountId, ExchangeTax, Instrument, InstrumentId, Portfolio};
 use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -182,6 +183,21 @@ pub fn account_name(portfolio: &Portfolio, id: AccountId) -> String {
 
 pub fn instrument_name(portfolio: &Portfolio, id: InstrumentId) -> String {
     instrument(portfolio, id).map_or_else(|| format!("ETF {id}"), |i| i.name.clone())
+}
+
+/// `0,12 %`
+pub fn exchange_tax_label(tax: ExchangeTax) -> String {
+    crate::format::percent(tax.rate() * Decimal::ONE_HUNDRED, 2)
+}
+
+pub fn exchange_tax_cell(instrument: &Instrument) -> Cell {
+    let (tax, guessed) = instrument.exchange_tax_or_guess();
+    let cell = Cell::new(exchange_tax_label(tax));
+    if guessed {
+        cell.note_toned("geschat", Tone::Accent)
+    } else {
+        cell
+    }
 }
 
 #[cfg(test)]

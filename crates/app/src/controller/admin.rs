@@ -290,6 +290,18 @@ impl Controller {
         form.set_category(text(old.map(|i| i.category.clone())));
         form.set_ter(text(old.and_then(|i| i.ter_pct).map(format::plain)));
         form.set_holds_bonds(old.is_some_and(|i| i.holds_bonds));
+        // index 0 is "not known", which is guessed where it is needed
+        form.set_taxes(convert::strings(
+            ["Onbekend (schatten)".to_string()]
+                .into_iter()
+                .chain(ExchangeTax::ALL.map(view::exchange_tax_label)),
+        ));
+        form.set_tax(old.and_then(|i| i.exchange_tax).map_or(0, |tax| {
+            ExchangeTax::ALL
+                .iter()
+                .position(|t| *t == tax)
+                .map_or(0, |i| i as i32 + 1)
+        }));
         form.set_close(text(close.map(|c| format::plain(c.price_eur))));
         form.set_close_date(
             close
@@ -311,6 +323,9 @@ impl Controller {
             category: form.get_category().into(),
             ter: form.get_ter().into(),
             holds_bonds: form.get_holds_bonds(),
+            exchange_tax: usize::try_from(form.get_tax() - 1)
+                .ok()
+                .and_then(|i| ExchangeTax::ALL.get(i).copied()),
             close: form.get_close().into(),
             close_date: form.get_close_date().into(),
         };

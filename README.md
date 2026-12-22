@@ -13,6 +13,8 @@ It is a calculation aid, not tax advice.
 - Values units bought before 2026 at the closing price of 31 December 2025, or at a higher average purchase price for sales until the end of 2030.
 - Applies losses, the yearly exemption and the carried-over exemption per person, and splits joint accounts.
 - Shows what a sale would cost in tax before you make it.
+- Plans the year end: which units to sell and buy back so that their gain uses up your exemption, what that costs, and how likely later tax must be for it to pay off.
+- Knows the stock exchange tax per ETF (0.12%, 0.35% or 1.32%), and marks it as estimated until you fill it in.
 - Exports the sales and yearly results as CSV.
 
 Bond funds, crypto, options, insurance products and holdings of 20% or more are not supported. The tax rules follow published summaries of the law and of circular 2026/C/74, not the full text of the circular.
@@ -25,6 +27,12 @@ Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\me
 - When a dollar transaction has no exchange rate, the app sends its date to the European Central Bank to get the rate. This also happens at the start of the app and while you fill in the form.
 
 This repository is public. Never commit a database or a real `transacties.json`; both are in `.gitignore`, and all sample data is invented.
+
+## The year-end planner
+
+Selling and buying back resets the purchase price, so a gain within this year's exemption is not taxed later. The planner sells the oldest units first, stays within every owner's exemption with a margin for rising prices, and leaves out orders that cost more than they can save. It counts the stock exchange tax on both orders, broker fees, the spread and the additional exemption you no longer carry over. It proposes whole units and orders nothing.
+
+Number 101 of circular 2026/C/74 says that you choose when to take gains, and that making the best use of the exemptions is not abuse. The part of the circular that was readable says nothing explicit about buying back the same fund straight away.
 
 ## The growth chart
 

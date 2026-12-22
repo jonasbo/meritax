@@ -18,10 +18,7 @@ impl State {
         // a failure to read shows up elsewhere
         let mut days = self.store.rate_days(today()).unwrap_or_default();
         days.extend(in_form.filter(|d| *d <= today()));
-        days.retain(|d| {
-            !self.asked_rates.contains(d)
-                && self.store.needs_rate(Currency::Usd, *d).unwrap_or(false)
-        });
+        days.retain(|d| self.store.needs_rate(Currency::Usd, *d).unwrap_or(false));
         days
     }
 }
@@ -41,11 +38,11 @@ impl Controller {
             let state = self.state();
             let data = &state.data;
             let first = data.days.first().map_or_else(today, |d| d.date);
-            let rates = state.store.rate_days(today()).unwrap_or_default();
+            let rates = state.missing_rates(None);
             (
                 data.portfolio.instruments.clone(),
                 first,
-                rates.first().copied(),
+                rates.into_iter().min(),
             )
         };
         self.fetch(instruments, since, rates_since);
@@ -62,7 +59,8 @@ impl Controller {
             if !state.online {
                 return;
             }
-            let days = state.missing_rates(form_date(&ui));
+            let mut days = state.missing_rates(form_date(&ui));
+            days.retain(|d| !state.asked_rates.contains(d));
             state.asked_rates.extend(&days);
             days.into_iter().min()
         };

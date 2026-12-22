@@ -1,7 +1,7 @@
 //! How decimals, dates and enums are written to and read from the database.
 
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
-use meritax_core::{Currency, Side};
+use meritax_core::{Currency, ExchangeTax, Side};
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Row, ToSql};
 use rust_decimal::Decimal;
@@ -14,6 +14,8 @@ pub(crate) struct Day(pub NaiveDate);
 pub(crate) struct Stamp(pub DateTime<Utc>);
 pub(crate) struct Cur(pub Currency);
 pub(crate) struct Dir(pub Side);
+/// Stock exchange tax as its rate in percent.
+pub(crate) struct Tob(pub ExchangeTax);
 
 fn parse<T, E>(value: ValueRef<'_>, f: impl FnOnce(&str) -> Result<T, E>) -> FromSqlResult<T>
 where
@@ -102,6 +104,28 @@ impl FromSql for Dir {
             "buy" => Ok(Dir(Side::Buy)),
             "sell" => Ok(Dir(Side::Sell)),
             other => unknown("side", other),
+        }
+    }
+}
+
+impl ToSql for Tob {
+    fn to_sql(&self, to: Assign) -> rusqlite::Result<()> {
+        match self.0 {
+            ExchangeTax::Low => "0.12",
+            ExchangeTax::Middle => "0.35",
+            ExchangeTax::High => "1.32",
+        }
+        .to_sql(to)
+    }
+}
+
+impl FromSql for Tob {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        match value.as_str()? {
+            "0.12" => Ok(Tob(ExchangeTax::Low)),
+            "0.35" => Ok(Tob(ExchangeTax::Middle)),
+            "1.32" => Ok(Tob(ExchangeTax::High)),
+            other => unknown("stock exchange tax", other),
         }
     }
 }

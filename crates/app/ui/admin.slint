@@ -64,6 +64,9 @@ export global EtfForm {
     in-out property <string> category;
     in-out property <string> ter;
     in-out property <bool> holds-bonds;
+    // index 0 is "onbekend"
+    in-out property <[string]> taxes;
+    in-out property <int> tax;
     in-out property <string> close;
     in-out property <string> close-date;
     in-out property <string> error;
@@ -303,6 +306,22 @@ component EtfEditor inherits FormBox {
             placeholder: "dd/mm/jjjj";
             text <=> EtfForm.close-date;
             accepted => { EtfForm.save(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        ChoiceField {
+            label: "Beurstaks per order";
+            horizontal-stretch: 0;
+            min-width: 200px;
+            model: EtfForm.taxes;
+            index <=> EtfForm.tax;
+        }
+        Muted {
+            text: "0,12 % voor de meeste ETF's · 0,35 % voor ETC's op goud of zilver · 1,32 % voor kapitaliserende fondsen die in België geregistreerd zijn. Je borderel toont het juiste tarief.";
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: bottom;
         }
     }
     CheckBox {

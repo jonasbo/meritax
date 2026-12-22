@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::thread;
 use std::time::Duration;
 
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, Utc};
@@ -62,6 +63,9 @@ pub enum PriceError {
     OutOfRange,
 }
 
+const PRICE_TIMEOUT: Duration = Duration::from_secs(10);
+const RATES_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// An exchange rate this many days old still covers weekends and holidays.
 pub(crate) const RATE_DAYS: u64 = 7;
 
@@ -74,31 +78,40 @@ pub fn fetch_prices(
     rates_since: Option<NaiveDate>,
 ) -> PriceRefresh {
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(10)))
         .user_agent("Mozilla/5.0")
         .build()
         .into();
     let now = Utc::now();
-    let download = |url: String| {
+    let download = &|url: String, timeout| {
         agent
             .get(url)
+            .config()
+            .timeout_global(Some(timeout))
+            .build()
             .call()
             .and_then(|mut response| response.body_mut().read_to_string())
             .map_err(|e| e.to_string())
     };
-    let mut result = refresh(instruments, |ticker| {
-        download(chart_url(ticker, since, now))
-    });
-    if let Some(since) = rates_since {
-        match download(rates::url(since))
-            .map_err(PriceError::Download)
-            .and_then(|body| rates::parse(&body))
-        {
-            Ok(rates) => result.rates = rates,
-            Err(error) => result.rates_failure = Some(error),
+    thread::scope(|scope| {
+        // side by side, as the ECB can take half a minute to answer
+        let rates = rates_since.map(|since| {
+            scope.spawn(move || {
+                download(rates::url(since), RATES_TIMEOUT)
+                    .map_err(PriceError::Download)
+                    .and_then(|body| rates::parse(&body))
+            })
+        });
+        let mut result = refresh(instruments, |ticker| {
+            download(chart_url(ticker, since, now), PRICE_TIMEOUT)
+        });
+        match rates.map(|rates| rates.join()) {
+            None => {}
+            Some(Ok(Ok(rates))) => result.rates = rates,
+            Some(Ok(Err(error))) => result.rates_failure = Some(error),
+            Some(Err(_)) => result.rates_failure = Some(PriceError::NoData),
         }
-    }
-    result
+        result
+    })
 }
 
 fn chart_url(ticker: &str, since: NaiveDate, now: DateTime<Utc>) -> String {
