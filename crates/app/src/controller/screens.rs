@@ -51,6 +51,7 @@ impl Controller {
         view.set_kpis(convert::kpis(&kpis));
         view.set_regions(convert::regions(&regions));
         let split: Decimal = regions.iter().map(|r| r.value).sum();
+        view.set_has_regions(!split.is_zero());
         view.set_region_total(format!("€ {}", format::number(split, 0, 0)).into());
         view.set_countries(convert::regions(&charts::countries(
             &holdings,

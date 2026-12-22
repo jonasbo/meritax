@@ -584,3 +584,81 @@ fn daily_prices_prefer_closes_but_end_with_the_newest_quote() {
     let expected = [(day(5), dec!(1)), (day(6), dec!(21)), (day(8), dec!(4))];
     assert_eq!(prices[&id], expected.into());
 }
+
+fn target(region: &str, pct: Decimal) -> Target {
+    Target {
+        region: region.into(),
+        pct,
+    }
+}
+
+#[test]
+fn the_target_mix_is_replaced_as_a_whole() {
+    let mut store = Store::open_in_memory().unwrap();
+    assert!(store.targets().unwrap().is_empty());
+    let first = [target("Europa", dec!(60)), target("Goud", dec!(40))];
+    store.save_targets(&first).unwrap();
+    let second = [target("Goud", dec!(12.5)), target("Europa", dec!(87.5))];
+    store.save_targets(&second).unwrap();
+    assert_eq!(store.targets().unwrap(), second);
+    for bad in [
+        vec![target("Europa", dec!(99))],
+        vec![target("A", dec!(101)), target("B", dec!(-1))],
+    ] {
+        assert!(matches!(
+            store.save_targets(&bad),
+            Err(StoreError::Invalid(_))
+        ));
+    }
+    assert_eq!(store.targets().unwrap(), second);
+}
+
+#[test]
+fn skipped_instruments_and_settings_are_remembered() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (_, instrument) = seed(&mut store);
+    store.set_skipped(instrument, true).unwrap();
+    store.set_skipped(instrument, true).unwrap();
+    assert_eq!(store.skipped().unwrap(), [instrument]);
+    store.set_skipped(instrument, false).unwrap();
+    assert!(store.skipped().unwrap().is_empty());
+
+    assert_eq!(store.setting("a").unwrap(), None);
+    store.save_setting("a", "1").unwrap();
+    store.save_setting("a", "2").unwrap();
+    assert_eq!(store.setting("a").unwrap(), Some("2".into()));
+}
+
+#[test]
+fn an_unchanged_region_keeps_its_countries() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (_, instrument) = seed(&mut store);
+    let part = |country: &str, region: &str, pct| Allocation {
+        instrument_id: instrument,
+        country: country.into(),
+        region: region.into(),
+        pct,
+    };
+    let old = [
+        part("Frankrijk", "Europa", dec!(20)),
+        part("Spanje", "Europa", dec!(10)),
+        part("China", "Groeimarkten", dec!(70)),
+    ];
+    for allocation in &old {
+        insert_allocation(&store.conn, allocation).unwrap();
+    }
+    let split = [
+        target("Europa", dec!(30)),
+        target("Groeimarkten", dec!(60)),
+        target("Goud", dec!(10)),
+        target("Zilver", dec!(0)),
+    ];
+    store.set_split(instrument, &split).unwrap();
+    let expected = [
+        old[0].clone(),
+        old[1].clone(),
+        part(UNKNOWN_COUNTRY, "Groeimarkten", dec!(60)),
+        part(UNKNOWN_COUNTRY, "Goud", dec!(10)),
+    ];
+    assert_eq!(store.allocations().unwrap(), expected);
+}

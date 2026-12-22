@@ -3,6 +3,8 @@
 pub mod admin;
 pub mod charts;
 pub mod import;
+pub mod mix;
+pub mod plan;
 pub mod portfolio;
 pub mod simulate;
 pub mod tax;

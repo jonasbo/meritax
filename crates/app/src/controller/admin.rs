@@ -10,10 +10,10 @@ use slint::{ComponentHandle, Model, SharedString};
 
 use super::{Controller, convert, today};
 use crate::admin::{self, AccountInput, EtfInput, YearInput, percent_field};
-use crate::view::{self, admin as lists, instrument_name};
+use crate::view::{self, admin as lists, instrument_name, mix};
 use crate::{
-    AccountForm, AdminData, AppData, EtfForm, MainWindow, PersonForm, PriceForm, StartData,
-    YearForm, errors, format,
+    AccountForm, AdminData, AppData, EtfForm, MainWindow, PersonForm, PriceForm, SplitField,
+    StartData, YearForm, errors, format,
 };
 
 /// The screen's number in the top bar.
@@ -271,6 +271,11 @@ impl Controller {
         self.state().forms.instrument = id;
         form.set_title(title.into());
         form.set_save_label(save.into());
+        let split = mix::split_fields(&self.state().data.allocations, id);
+        form.set_split(convert::model(split.iter().map(|part| SplitField {
+            name: part.region.as_str().into(),
+            percent: mix::field(part.pct).into(),
+        })));
         let old = old.as_ref();
         let close = old.and_then(|i| i.close_2025.as_ref());
         let text = |value: Option<String>| SharedString::from(value.unwrap_or_default());
@@ -309,10 +314,20 @@ impl Controller {
             let old = id.and_then(|id| view::instrument(&state.data.portfolio, id));
             admin::instrument(&input, old)
         };
+        let fields: Vec<(String, String)> = form
+            .get_split()
+            .iter()
+            .map(|part| (part.name.into(), part.percent.into()))
+            .collect();
+        let old_split = mix::split_fields(&self.state().data.allocations, id);
         let result = instrument.and_then(|instrument| {
-            self.store_change(|store| match id {
-                Some(_) => store.update_instrument(&instrument),
-                None => store.add_instrument(&instrument).map(drop),
+            let split = mix::changed_split(&fields, &old_split)?;
+            self.store_change(|store| {
+                let id = match id {
+                    Some(id) => store.update_instrument(&instrument).map(|()| id),
+                    None => store.add_instrument(&instrument),
+                }?;
+                split.map_or(Ok(()), |split| store.set_split(id, &split))
             })
         });
         match result {

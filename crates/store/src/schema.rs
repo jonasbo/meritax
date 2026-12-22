@@ -5,7 +5,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::{Result, StoreError};
 
 /// Entry `n` upgrades version `n` to `n + 1`. Never edit a released entry.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
 const V1: &str = "
 CREATE TABLE person (
@@ -104,6 +104,21 @@ CREATE TABLE price_history (
     close_eur TEXT NOT NULL,
     PRIMARY KEY (instrument_id, date)
 ) STRICT, WITHOUT ROWID;
+";
+
+/// The target mix, and what was last typed on the planning screens.
+const V3: &str = "
+CREATE TABLE mix_target (
+    region TEXT PRIMARY KEY,
+    pct TEXT NOT NULL
+) STRICT;
+CREATE TABLE mix_skip (
+    instrument_id INTEGER PRIMARY KEY REFERENCES instrument(id) ON DELETE CASCADE
+) STRICT;
+CREATE TABLE setting (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
 ";
 
 /// What a database needs before it can be used.

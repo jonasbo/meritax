@@ -11,12 +11,15 @@ use super::*;
 use crate::admin;
 use crate::format::{self, DASH};
 
-const REGIONS: [&str; 4] = [
+pub const REGIONS: [&str; 4] = [
     "Noord-Amerika",
     "Europa",
     "Groeimarkten",
     "Overige (ontwikkeld)",
 ];
+
+/// Beside the regions, for ETFs that hold metal instead of shares.
+pub const METALS: [&str; 2] = ["Goud", "Zilver"];
 
 /// One open position with its market value.
 #[derive(Debug, Clone)]
@@ -36,7 +39,7 @@ impl Holding<'_> {
         self.instrument?.ter_pct
     }
 
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         self.instrument.map_or_else(
             || format!("ETF {}", self.cost.instrument_id),
             |i| i.name.clone(),
@@ -256,9 +259,16 @@ pub struct Region {
     pub pct: Decimal,
 }
 
-/// The fixed regions, plus any other the data has.
-fn region_names(allocations: &[Allocation]) -> Vec<String> {
-    let mut names: Vec<String> = REGIONS.iter().map(|r| r.to_string()).collect();
+/// The fixed regions, then the metals and any other region that the data has.
+pub fn region_names(allocations: &[Allocation]) -> Vec<String> {
+    let metals = METALS
+        .iter()
+        .filter(|metal| allocations.iter().any(|a| a.region == **metal));
+    let mut names: Vec<String> = REGIONS
+        .iter()
+        .chain(metals)
+        .map(|r| r.to_string())
+        .collect();
     for a in allocations {
         if !names.contains(&a.region) {
             names.push(a.region.clone());
@@ -267,7 +277,7 @@ fn region_names(allocations: &[Allocation]) -> Vec<String> {
     names
 }
 
-fn region_pct(allocations: &[Allocation], id: InstrumentId, region: &str) -> Decimal {
+pub fn region_pct(allocations: &[Allocation], id: InstrumentId, region: &str) -> Decimal {
     allocations
         .iter()
         .filter(|a| a.instrument_id == id && a.region == region)
@@ -324,7 +334,7 @@ pub fn region_table(holdings: &[Holding], allocations: &[Allocation]) -> Table {
     let mut columns = vec![text_column("Naam", 240.0)];
     // Titles must be static, so unknown regions share one.
     columns.extend(names.iter().map(|name| {
-        let title = REGIONS.iter().find(|r| *r == name).copied();
+        let title = REGIONS.iter().chain(&METALS).find(|r| *r == name).copied();
         number_column(title.unwrap_or("Andere"), 130.0)
     }));
     columns.push(text_column("Grootste landen", 260.0));
@@ -429,12 +439,10 @@ fn gain_cell(h: &Holding) -> Cell {
 fn position_row(portfolio: &Portfolio, h: &Holding, total: Decimal, entries: &[Entry]) -> Row {
     let cost = h.cost;
     let detail = h.instrument.map_or_else(String::new, |i| {
-        format!(
-            "{} · {} · {}",
-            i.isin,
-            i.category,
-            account_name(portfolio, cost.account_id)
-        )
+        let account = account_name(portfolio, cost.account_id);
+        let mut parts = vec![i.isin.as_str(), i.category.as_str(), account.as_str()];
+        parts.retain(|part| !part.is_empty());
+        parts.join(" · ")
     });
     let average = cost
         .purchase_cost_eur

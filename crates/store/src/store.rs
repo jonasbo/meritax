@@ -30,6 +30,16 @@ pub struct Allocation {
     pub pct: Decimal,
 }
 
+/// The country name for the part of a region without known countries.
+pub const UNKNOWN_COUNTRY: &str = "Overig";
+
+/// A percentage for one region, or for gold or silver.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub region: String,
+    pub pct: Decimal,
+}
+
 /// One open database.
 pub struct Store {
     pub(crate) conn: Connection,
@@ -179,6 +189,111 @@ impl Store {
                 })
             },
         )
+    }
+
+    /// The target mix: percentages adding up to 100, or nothing if there is no target yet.
+    pub fn targets(&self) -> Result<Vec<Target>> {
+        query(
+            &self.conn,
+            "SELECT * FROM mix_target ORDER BY rowid",
+            [],
+            |r| {
+                Ok(Target {
+                    region: r.get("region")?,
+                    pct: dec(r, "pct")?,
+                })
+            },
+        )
+    }
+
+    /// Replaces the target mix.
+    pub fn save_targets(&mut self, targets: &[Target]) -> Result<()> {
+        let total: Decimal = targets.iter().map(|t| t.pct).sum();
+        if total != Decimal::ONE_HUNDRED || targets.iter().any(|t| t.pct < Decimal::ZERO) {
+            return Err(StoreError::Invalid(
+                "the target mix must add up to 100%".into(),
+            ));
+        }
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM mix_target", [])?;
+        for target in targets {
+            tx.execute(
+                "INSERT INTO mix_target (region, pct) VALUES (?1, ?2)",
+                params![target.region, Dec(target.pct)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The instruments that should not be suggested for a deposit.
+    pub fn skipped(&self) -> Result<Vec<InstrumentId>> {
+        query(
+            &self.conn,
+            "SELECT instrument_id FROM mix_skip ORDER BY instrument_id",
+            [],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn set_skipped(&mut self, id: InstrumentId, skip: bool) -> Result<()> {
+        let sql = if skip {
+            "INSERT OR IGNORE INTO mix_skip (instrument_id) VALUES (?1)"
+        } else {
+            "DELETE FROM mix_skip WHERE instrument_id = ?1"
+        };
+        self.conn.execute(sql, [id])?;
+        Ok(())
+    }
+
+    /// Replaces the region split of an instrument. A region that keeps its percentage keeps its
+    /// countries; any other is stored without them.
+    pub fn set_split(&mut self, id: InstrumentId, split: &[Target]) -> Result<()> {
+        let old = self.allocations()?;
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM allocation WHERE instrument_id = ?1", [id])?;
+        for part in split.iter().filter(|p| !p.pct.is_zero()) {
+            let countries: Vec<&Allocation> = old
+                .iter()
+                .filter(|a| a.instrument_id == id && a.region == part.region)
+                .collect();
+            if countries.iter().map(|a| a.pct).sum::<Decimal>() == part.pct {
+                for country in countries {
+                    insert_allocation(&tx, country)?;
+                }
+            } else {
+                insert_allocation(
+                    &tx,
+                    &Allocation {
+                        instrument_id: id,
+                        country: UNKNOWN_COUNTRY.into(),
+                        region: part.region.clone(),
+                        pct: part.pct,
+                    },
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Something typed on a screen, to show it again next time.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        let values = query(
+            &self.conn,
+            "SELECT value FROM setting WHERE key = ?1",
+            [key],
+            |r| r.get(0),
+        )?;
+        Ok(values.into_iter().next())
+    }
+
+    pub fn save_setting(&mut self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO setting (key, value) VALUES (?1, ?2)",
+            [key, value],
+        )?;
+        Ok(())
     }
 
     pub fn add_person(&mut self, name: &str) -> Result<PersonId> {
