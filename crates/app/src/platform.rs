@@ -31,6 +31,7 @@ mod win {
     const APPROVED: &str =
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     const NAME: &str = "meritax";
+    const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
@@ -182,6 +183,13 @@ mod win {
         }
     }
 
+    /// Whether the taskbar is dark, which Windows keeps apart from the colour of apps.
+    pub fn dark_taskbar() -> bool {
+        // Windows 10 and 11 have a dark one until the user chooses otherwise
+        read_registry(PERSONALIZE, "SystemUsesLightTheme", RRF_RT_REG_DWORD)
+            .is_none_or(|value| value.first() != Some(&1))
+    }
+
     /// Puts a window in front of the others, also when it was minimized.
     pub fn bring_to_front(window: &slint::Window) {
         window.set_minimized(false);
@@ -234,5 +242,9 @@ mod dev {
 
     pub fn tray_icon_size() -> u32 {
         16
+    }
+
+    pub fn dark_taskbar() -> bool {
+        true
     }
 }
