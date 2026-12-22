@@ -3,6 +3,7 @@
 mod admin;
 mod charts;
 mod convert;
+mod plan;
 mod prices;
 mod screens;
 mod trades;
@@ -84,6 +85,7 @@ impl Controller {
         self.show_transactions(&ui);
         self.show_tax(&ui);
         self.show_simulation(&ui);
+        self.show_plan(&ui);
         self.show_admin(&ui);
         self.refresh_choices(&ui);
     }

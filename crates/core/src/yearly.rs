@@ -80,7 +80,7 @@ fn totals(portfolio: &Portfolio, sales: &[SaleResult]) -> BTreeMap<(PersonId, i3
 }
 
 /// The year's own parameters, or provisionally those of the latest earlier year.
-fn params_for(rows: &[TaxYear], year: i32) -> Result<(&TaxYear, bool), EngineError> {
+pub(crate) fn params_for(rows: &[TaxYear], year: i32) -> Result<(&TaxYear, bool), EngineError> {
     rows.iter()
         .filter(|r| r.year <= year)
         .max_by_key(|r| r.year)

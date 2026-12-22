@@ -20,6 +20,7 @@ fn instrument(id: i64, ticker: Option<&str>) -> Instrument {
         category: String::new(),
         ter_pct: None,
         holds_bonds: false,
+        exchange_tax: None,
         close_2025: None,
     }
 }

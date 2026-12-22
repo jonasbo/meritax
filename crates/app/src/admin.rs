@@ -136,6 +136,7 @@ pub struct EtfInput {
     pub category: String,
     pub ter: String,
     pub holds_bonds: bool,
+    pub exchange_tax: Option<ExchangeTax>,
     pub close: String,
     pub close_date: String,
 }
@@ -176,6 +177,7 @@ pub fn instrument(input: &EtfInput, old: Option<&Instrument>) -> Result<Instrume
         category: input.category.trim().to_string(),
         ter_pct,
         holds_bonds: input.holds_bonds,
+        exchange_tax: input.exchange_tax,
         close_2025,
     })
 }

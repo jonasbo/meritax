@@ -200,6 +200,7 @@ fn instrument(etf: &Etf) -> Result<Instrument> {
         name: name.clone(),
         ter_pct: num(etf.ter_pct),
         holds_bonds: holds_bonds(&category),
+        exchange_tax: None,
         category,
         close_2025: close_2025(etf)?,
     })

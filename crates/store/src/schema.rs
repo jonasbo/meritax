@@ -5,7 +5,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::{Result, StoreError};
 
 /// Entry `n` upgrades version `n` to `n + 1`. Never edit a released entry.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
 const V1: &str = "
 CREATE TABLE person (
@@ -104,6 +104,12 @@ CREATE TABLE price_history (
     close_eur TEXT NOT NULL,
     PRIMARY KEY (instrument_id, date)
 ) STRICT, WITHOUT ROWID;
+";
+
+/// The stock exchange tax per ETF, in percent.
+const V3: &str = "
+ALTER TABLE instrument ADD COLUMN exchange_tax_pct TEXT
+    CHECK (exchange_tax_pct IN ('0.12', '0.35', '1.32'));
 ";
 
 /// What a database needs before it can be used.

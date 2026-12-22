@@ -51,6 +51,12 @@ fn invalid(detail: &str, portfolio: &Portfolio) -> Option<String> {
     if detail == "a what-if sale must be dated 2026 or later" {
         return Some("Een gesimuleerde verkoop moet in 2026 of later vallen.".into());
     }
+    if detail == "a plan must be dated 2026 or later" {
+        return Some("De datum moet in 2026 of later vallen.".into());
+    }
+    if detail == "a plan cannot be dated before the latest trade" {
+        return Some("De datum mag niet voor je laatste transactie vallen.".into());
+    }
     if let Some(year) = detail
         .strip_prefix("tax year ")
         .and_then(|d| d.strip_suffix(" has impossible values"))
