@@ -28,6 +28,8 @@ export struct TableRow {
     detail-note: string,
     expanded: bool,
     editable: bool,
+    // replaces "Bewerk" on the first button
+    action: string,
 }
 
 component CellView inherits VerticalLayout {
@@ -202,8 +204,8 @@ export component Table inherits ScrollView {
                             Button {
                                 flat: true;
                                 pad: 8px;
-                                text: "Bewerk";
-                                label: "Bewerk " + root.what + row.cells[0].text;
+                                text: row.action != "" ? row.action : "Bewerk";
+                                label: self.text + " " + root.what + row.cells[0].text;
                                 clicked => { root.edit(row.id); }
                             }
                         }

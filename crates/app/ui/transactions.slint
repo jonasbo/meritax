@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Label, Muted, Button, Card, Page, TextField, ChoiceField, ErrorText, ErrorBanner } from "widgets.slint";
 import { Table, TableData } from "table.slint";
+import { BankData, BankImport } from "bank.slint";
 import { LineEdit, ComboBox, CheckBox } from "std-widgets.slint";
 
 export global TxData {
@@ -190,6 +191,19 @@ export component TransactionsScreen inherits Page {
     if FormData.open: TradeForm {
         init => { self.focus-first(); }
     }
+    property <int> imports: BankData.opened;
+    changed imports => { self.content-y = 0; }
+    if BankData.open: BankImport { }
+    if BankData.status != "": Card {
+        VerticalLayout {
+            padding: 12px;
+            Label {
+                text: BankData.status;
+                color: BankData.status-error ? Theme.neg : Theme.pos;
+                wrap: word-wrap;
+            }
+        }
+    }
     Card {
         title: "Transacties " + TxData.count;
         HorizontalLayout {
@@ -222,6 +236,11 @@ export component TransactionsScreen inherits Page {
                 text: "beginposities";
                 checked <=> TxData.openings;
                 toggled => { TxData.filter-changed(); }
+            }
+            Button {
+                text: "Importeer bankbestand…";
+                enabled: !BankData.open;
+                clicked => { BankData.pick(); }
             }
             Button {
                 primary: true;

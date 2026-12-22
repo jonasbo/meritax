@@ -13,11 +13,18 @@ use crate::view::{instrument_name, splits::ratio};
 use crate::{AppData, FormData, MainWindow, PortfolioData, errors, format};
 
 impl State {
-    /// The days whose official rate is unknown, for dollar trades and the one in the form.
+    /// The days whose official rate is unknown, for dollar trades, those in an open import and
+    /// the one in the form.
     fn missing_rates(&self, in_form: Option<NaiveDate>) -> Vec<NaiveDate> {
         // a failure to read shows up elsewhere
         let mut days = self.store.rate_days(today()).unwrap_or_default();
-        days.extend(in_form.filter(|d| *d <= today()));
+        let importing = self.import.iter().flat_map(|i| i.rate_days());
+        days.extend(
+            in_form
+                .into_iter()
+                .chain(importing)
+                .filter(|d| *d <= today()),
+        );
         days.retain(|d| self.store.needs_rate(Currency::Usd, *d).unwrap_or(false));
         days
     }

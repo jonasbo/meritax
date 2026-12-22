@@ -599,6 +599,38 @@ fn daily_prices_prefer_closes_but_end_with_the_newest_quote() {
     assert_eq!(prices[&id], expected.into());
 }
 
+#[test]
+fn imported_trades_go_in_together_or_not_at_all() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, known) = seed(&mut store);
+    let before = store.portfolio().unwrap();
+    let new = Instrument {
+        id: -1,
+        isin: "XX0000000077".into(),
+        ..instrument_value()
+    };
+    let trades = [buy(account, known, dec!(1)), buy(account, -1, dec!(2))];
+    let oversold = Trade {
+        side: Side::Sell,
+        ..buy(account, -1, dec!(3))
+    };
+    let mut refused = trades.to_vec();
+    refused.push(oversold);
+    invalid_data(store.import_trades(std::slice::from_ref(&new), &refused));
+    assert_eq!(store.portfolio().unwrap(), before);
+
+    store.import_trades(&[new], &trades).unwrap();
+    let after = store.portfolio().unwrap();
+    assert_eq!(after.trades.len(), before.trades.len() + 2);
+    let added = after.instruments.last().unwrap();
+    assert_eq!(added.isin, "XX0000000077");
+    let units = |id| -> Decimal {
+        let trades = after.trades.iter().filter(|t| t.instrument_id == id);
+        trades.map(|t| t.quantity).sum()
+    };
+    assert_eq!(units(added.id), dec!(2));
+}
+
 fn target(region: &str, pct: Decimal) -> Target {
     Target {
         region: region.into(),
