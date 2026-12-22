@@ -6,11 +6,12 @@ use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::format;
 use crate::view::charts::{Allowance, Growth, Month, Tick, ring};
+use crate::view::mix::{Choice, Line};
 use crate::view::portfolio::{Kpi, Region};
 use crate::view::{Cell, Column, Row, Sort, Table, Tone};
 use crate::{
     AllowanceData, CellData, ChartPoint, ChartTick, ColumnData, DetailRow, GrowthChart, KpiData,
-    MonthBar, RegionBar, TableData, TableRow,
+    MixEtf, MixLine, MonthBar, RegionBar, TableData, TableRow,
 };
 use rust_decimal::Decimal;
 
@@ -177,6 +178,28 @@ pub fn allowances(allowances: &[Allowance]) -> ModelRc<AllowanceData> {
         room: a.room.as_str().into(),
         note: a.note.as_str().into(),
         tone: tone(a.tone),
+    }))
+}
+
+pub fn mix_lines(lines: &[Line]) -> ModelRc<MixLine> {
+    model(lines.iter().map(|l| MixLine {
+        name: l.name.as_str().into(),
+        value: l.value.as_str().into(),
+        now: l.now.as_str().into(),
+        bar: l.bar,
+        target_at: l.target_at,
+        difference: l.difference.as_str().into(),
+        tone: tone(l.tone),
+        after: l.after.as_str().into(),
+    }))
+}
+
+pub fn mix_etfs(choices: &[Choice]) -> ModelRc<MixEtf> {
+    model(choices.iter().map(|c| MixEtf {
+        id: i32::try_from(c.id).unwrap_or_default(),
+        name: c.name.as_str().into(),
+        split: c.split.as_str().into(),
+        used: c.used,
     }))
 }
 

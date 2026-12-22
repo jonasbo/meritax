@@ -86,7 +86,7 @@ component Segment inherits Button {
     accessible-checked: chosen;
 }
 
-component LegendKey inherits HorizontalLayout {
+export component LegendKey inherits HorizontalLayout {
     in property <string> text;
     in property <color> ink;
     in property <bool> dashed;
@@ -140,10 +140,17 @@ component Curve inherits Path {
     stroke-line-join: round;
 }
 
-component GrowthPlot inherits Rectangle {
-    property <GrowthChart> chart: GrowthData.chart;
+export component GrowthPlot inherits Rectangle {
+    in property <string> name;
+    in property <GrowthChart> chart;
+    // the point under the pointer, or -1
+    in-out property <int> hovered: -1;
+    in property <string> value-label;
+    in property <string> invested-label;
+    in property <string> gain-label;
+    // the value itself is a gain or loss
+    in property <bool> toned;
     property <int> count: chart.points.length;
-    property <int> hovered: GrowthData.hovered;
     property <ChartPoint> point: chart.points[max(0, hovered)];
     property <length> axis: 78px;
 
@@ -152,7 +159,7 @@ component GrowthPlot inherits Rectangle {
     }
 
     accessible-role: slider;
-    accessible-label: "Groei van de portefeuille, " + chart.since + ": " + chart.gain + " (" + chart.percent + ")";
+    accessible-label: name + ", " + chart.since + ": " + chart.gain + (chart.percent == "" ? "" : " (" + chart.percent + ")");
     accessible-value: hovered >= 0 ? point.title + ": " + point.value : "";
     forward-focus: focus;
 
@@ -229,13 +236,13 @@ component GrowthPlot inherits Rectangle {
                 spacing: 3px;
                 Muted { text: root.point.title; }
                 TooltipLine {
-                    label: GrowthData.returns ? "Rendement" : "Waarde";
+                    label: root.value-label;
                     value: root.point.value;
-                    tone: GrowthData.returns ? root.point.tone : 0;
+                    tone: root.toned ? root.point.tone : 0;
                 }
-                if root.point.invested != "": TooltipLine { label: "Netto inleg"; value: root.point.invested; }
+                if root.point.invested != "": TooltipLine { label: root.invested-label; value: root.point.invested; }
                 if root.point.gain != "": TooltipLine {
-                    label: "Winst";
+                    label: root.gain-label;
                     value: root.point.gain;
                     tone: root.point.tone;
                 }
@@ -246,11 +253,11 @@ component GrowthPlot inherits Rectangle {
             enabled: !Ui.modal && root.count > 0;
             changed mouse-x => { self.follow(); }
             changed has-hover => {
-                if (self.has-hover) { self.follow(); } else { GrowthData.hovered = -1; }
+                if (self.has-hover) { self.follow(); } else { root.hovered = -1; }
             }
             function follow() {
                 if (self.has-hover) {
-                    GrowthData.hovered = clamp(round(self.mouse-x / self.width * (root.count - 1)), 0, root.count - 1);
+                    root.hovered = clamp(round(self.mouse-x / self.width * (root.count - 1)), 0, root.count - 1);
                 }
             }
         }
@@ -261,21 +268,21 @@ component GrowthPlot inherits Rectangle {
             property <int> stride: max(1, floor(root.count / 60));
             key-pressed(event) => {
                 if (event.text == Key.LeftArrow) {
-                    GrowthData.hovered = max(0, (root.hovered < 0 ? root.count - 1 : root.hovered) - self.stride);
+                    root.hovered = max(0, (root.hovered < 0 ? root.count - 1 : root.hovered) - self.stride);
                     return accept;
                 }
                 if (event.text == Key.RightArrow) {
-                    GrowthData.hovered = min(root.count - 1, root.hovered + self.stride);
+                    root.hovered = min(root.count - 1, root.hovered + self.stride);
                     return accept;
                 }
                 reject
             }
             changed has-focus => {
                 if (self.has-focus) {
-                    GrowthData.hovered = root.count - 1;
+                    root.hovered = root.count - 1;
                     Ui.reveal(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
                 } else {
-                    GrowthData.hovered = -1;
+                    root.hovered = -1;
                 }
             }
         }
@@ -331,7 +338,17 @@ export component GrowthCard inherits Card {
                 }
             }
         }
-        GrowthPlot { vertical-stretch: 1; min-height: 220px; }
+        GrowthPlot {
+            vertical-stretch: 1;
+            min-height: 220px;
+            name: "Groei van de portefeuille";
+            chart: GrowthData.chart;
+            hovered <=> GrowthData.hovered;
+            value-label: GrowthData.returns ? "Rendement" : "Waarde";
+            invested-label: "Netto inleg";
+            gain-label: "Winst";
+            toned: GrowthData.returns;
+        }
         HorizontalLayout {
             spacing: 18px;
             alignment: start;

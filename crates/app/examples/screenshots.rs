@@ -16,7 +16,7 @@ use std::time::Duration;
 use chrono::{Datelike, NaiveDate, Utc};
 use meritax_app::controller::App;
 use meritax_app::*;
-use meritax_core::{Close2025, Currency, Side, Trade};
+use meritax_core::{Close2025, Currency, Instrument, Side, Trade};
 use meritax_store::{Close, Quote, Store};
 use rust_decimal::Decimal;
 use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
@@ -79,6 +79,64 @@ fn add_demo_sale(path: &Path) -> Result<(), Box<dyn Error>> {
     }
     store.save_quotes(&quotes)?;
     Ok(())
+}
+
+/// A gold and a silver ETC as the form in Beheer stores them: without a region split.
+fn add_demo_metals(path: &Path) -> Result<(), Box<dyn Error>> {
+    let mut store = Store::open(path)?;
+    let account_id = store.portfolio()?.accounts.first().ok_or("account")?.id;
+    let day = NaiveDate::from_ymd_opt(2026, 5, 4).ok_or("date")?;
+    for (isin, name, price, quantity) in [
+        ("XX0000000021", "Demo Physical Gold ETC", 6120, 22),
+        ("XX0000000022", "Demo Physical Silver ETC", 3540, 14),
+    ] {
+        let price = Decimal::new(price, 2);
+        let instrument_id = store.add_instrument(&Instrument {
+            id: 0,
+            isin: isin.into(),
+            ticker: None,
+            name: name.into(),
+            category: String::new(),
+            ter_pct: Some(Decimal::new(12, 2)),
+            holds_bonds: false,
+            exchange_tax: None,
+            close_2025: None,
+        })?;
+        store.add_trade(&Trade {
+            id: 0,
+            account_id,
+            instrument_id,
+            order_date: None,
+            trade_date: day,
+            side: Side::Buy,
+            quantity: Decimal::from(quantity),
+            price,
+            currency: Currency::Eur,
+            fx_rate: None,
+            fees_eur: None,
+            net_eur: None,
+            tax_withheld_eur: None,
+            reference: None,
+        })?;
+        store.save_quotes(&[Quote {
+            instrument_id,
+            price_eur: price * Decimal::new(108, 2),
+            at: Utc::now(),
+            source: "manual".into(),
+        }])?;
+    }
+    Ok(())
+}
+
+/// Sets the target per line of the Doelmix screen and saves it.
+fn save_targets(w: &MainWindow, targets: &[&str]) {
+    let mix = w.global::<MixData>();
+    let fields = mix.get_targets();
+    for (i, target) in targets.iter().enumerate() {
+        fields.set_row_data(i, (*target).into());
+    }
+    mix.invoke_target_edited();
+    mix.invoke_save();
 }
 
 /// Invented closes that wander from the 2025 close to `target` on every weekday until today.
@@ -392,12 +450,55 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
             })],
         ),
         (
-            "over",
+            "beheer-verdeling",
             vec![step(|w| {
                 w.global::<PersonForm>().invoke_cancel();
-                show(w, 5);
+                let admin = w.global::<AdminData>();
+                let gold = admin.get_etfs().rows.iter().find(|r| {
+                    let name = r.cells.row_data(0).unwrap_or_default().text;
+                    name.contains("Gold")
+                });
+                admin.invoke_edit_etf(gold.map_or(0, |r| r.id));
+                let split = w.global::<EtfForm>().get_split();
+                check(
+                    "gold is recognised",
+                    split.iter().any(|p| p.name == "Goud" && p.percent == "100"),
+                );
             })],
         ),
+        (
+            "doelmix-fout",
+            vec![step(|w| {
+                w.global::<EtfForm>().invoke_cancel();
+                show(w, 6);
+                save_targets(w, &["50", "20", "15", "5", "7", "2"]);
+                let mix = w.global::<MixData>();
+                check("99 % is refused", !mix.get_error().is_empty());
+            })],
+        ),
+        (
+            "doelmix",
+            vec![step(|w| {
+                save_targets(w, &["50", "20", "15", "5", "7", "3"]);
+                let mix = w.global::<MixData>();
+                check("target saved", !mix.get_dirty() && mix.get_has_target());
+                mix.set_deposit("1500".into());
+                mix.invoke_deposit_edited();
+                check("deposit advice", mix.get_has_advice());
+            })],
+        ),
+        (
+            "toekomst",
+            vec![step(|w| {
+                show(w, 7);
+                let plan = w.global::<OutlookData>();
+                plan.set_monthly("500".into());
+                plan.invoke_edited();
+                check("projection", plan.get_has_result());
+                plan.set_hovered(12);
+            })],
+        ),
+        ("over", vec![step(|w| show(w, 5))]),
     ]
 }
 
@@ -501,8 +602,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     // the sale goes in through the store, as another program would write it
     let db = database.clone();
     let sale: Step = Box::new(move |app| {
-        if let Err(e) = add_demo_sale(&db) {
+        if let Err(e) = add_demo_sale(&db).and_then(|()| add_demo_metals(&db)) {
             eprintln!("demo sale: {e}");
+            FAILED.store(true, Ordering::Relaxed);
         }
         app.reload();
     });
