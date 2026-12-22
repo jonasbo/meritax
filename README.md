@@ -56,9 +56,11 @@ The value of each day is the units held times that day's closing price. Without 
 
 ## Exchange rates and share splits
 
+Prices in dollars, pounds and pence are converted to euros at Yahoo's rate: the current one for the current price, and that of the day for past prices.
+
 A dollar transaction without a rate of its own uses the ECB's reference rate of its execution date, or of the last working day before it. The rate you type always wins. Until a rate is known, the cost is estimated from the net amount.
 
-Enter transactions and the closing price of 2025 as they were on their own day. A split changes everything before its date. "Koersen bijwerken" records the splits that Yahoo reports and applies them; under "Beheer" you can add one, or stop one from applying when your transactions already are in new units. A reported split that would leave too few units for a sale you recorded is not applied. Units after a reverse split are rounded to 6 decimals.
+Enter transactions and the closing price of 2025 as they were on their own day. A split changes everything before its date. "Koersen bijwerken" records the splits that Yahoo reports. If you held units before such a split, a bar at the top asks whether to convert them or whether you already entered them in new units; nothing is converted until you answer. Under "Beheer" you can change that answer, or add a split yourself. Units after a reverse split are rounded to 6 decimals.
 
 ## The target mix
 

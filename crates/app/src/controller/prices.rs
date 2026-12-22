@@ -9,7 +9,6 @@ use meritax_store::{PriceRefresh, fetch_prices};
 use slint::ComponentHandle;
 
 use super::{Controller, State, today};
-use crate::view::{instrument_name, splits::ratio};
 use crate::{AppData, FormData, MainWindow, PortfolioData, errors, format};
 
 impl State {
@@ -120,15 +119,12 @@ impl Controller {
     fn save_refresh(&self, refresh: &PriceRefresh) -> (String, Vec<String>) {
         let state = &mut *self.state();
         let portfolio = &state.data.portfolio;
-        let news = match state.store.save_refresh(refresh) {
-            Ok(news) => news,
-            Err(e) => {
-                return (
-                    "Bijwerken mislukt".into(),
-                    vec![errors::store(&e, portfolio)],
-                );
-            }
-        };
+        if let Err(e) = state.store.save_refresh(refresh) {
+            return (
+                "Bijwerken mislukt".into(),
+                vec![errors::store(&e, portfolio)],
+            );
+        }
         let mut status = Vec::new();
         let asked = refresh.quotes.len() + refresh.failures.len();
         if asked > 0 {
@@ -142,18 +138,6 @@ impl Controller {
         } else if asked == 0 && !refresh.rates.is_empty() {
             status.push("wisselkoersen van de ECB bijgewerkt".into());
         }
-        status.extend(news.iter().map(|s| {
-            format!(
-                "splitsing {} van {} {}, zie Beheer",
-                ratio(&s.split),
-                instrument_name(portfolio, s.split.instrument_id),
-                if s.applied {
-                    "toegepast"
-                } else {
-                    "niet toegepast"
-                }
-            )
-        }));
         let failures = refresh.failures.iter().map(errors::price);
         let rates = refresh.rates_failure.iter().map(errors::rates);
         (status.join(" · "), failures.chain(rates).collect())

@@ -56,7 +56,7 @@ fn a_refresh_converts_dollars_and_keeps_going_after_failures() {
         instrument(2, None),
         instrument(3, Some("DOWN")),
         instrument(4, Some("USD1")),
-        instrument(5, Some("GBP.L")),
+        instrument(5, Some("CHF.SW")),
         instrument(6, Some("USD2")),
     ];
     let asked = RefCell::new(Vec::new());
@@ -66,7 +66,7 @@ fn a_refresh_converts_dollars_and_keeps_going_after_failures() {
             "EUR.AS" => Ok(chart("10.00005", "EUR")),
             "USD1" => Ok(chart("50", "USD")),
             "USD2" => Ok(chart("100", "USD")),
-            "GBP.L" => Ok(chart("1", "GBp")),
+            "CHF.SW" => Ok(chart("1", "CHF")),
             "EURUSD=X" => Ok(chart("1.25", "USD")),
             _ => Err("timeout".into()),
         }
@@ -85,10 +85,39 @@ fn a_refresh_converts_dollars_and_keeps_going_after_failures() {
         .collect();
     assert_eq!(
         failures,
-        ["DOWN: timeout", "GBP.L: unsupported currency GBp"]
+        ["DOWN: timeout", "CHF.SW: unsupported currency CHF"]
     );
     let rate_requests = asked.borrow().iter().filter(|t| *t == "EURUSD=X").count();
     assert_eq!(rate_requests, 1);
+}
+
+#[test]
+fn pounds_and_pence_share_one_rate() {
+    let instruments = [
+        instrument(1, Some("PENCE.L")),
+        instrument(2, Some("POUND.L")),
+    ];
+    let asked = RefCell::new(Vec::new());
+    let result = refresh(&instruments, |ticker| {
+        asked.borrow_mut().push(ticker.to_owned());
+        Ok(match ticker {
+            "EURGBP=X" => chart_with_closes("GBP", "[0.8,null,0.75]"),
+            "PENCE.L" => chart_with_closes("GBp", "[400,800,1200]"),
+            _ => chart_with_closes("GBP", "[4,8,12]"),
+        })
+    });
+    assert!(result.failures.is_empty());
+    let prices = |id| -> Vec<_> {
+        let closes = result.closes.iter().filter(|c| c.instrument_id == id);
+        closes.map(|c| c.price_eur).collect()
+    };
+    // 6 January has no rate and takes the one of the 5th
+    assert_eq!(prices(1), [dec!(5), dec!(10), dec!(16)]);
+    assert_eq!(prices(1), prices(2));
+    // both charts put the current price at 12: pence for one, pounds for the other
+    let current: Vec<_> = result.quotes.iter().map(|q| q.price_eur).collect();
+    assert_eq!(current, [dec!(0.01), dec!(1)]);
+    assert_eq!(*asked.borrow(), ["PENCE.L", "EURGBP=X", "POUND.L"]);
 }
 
 #[test]

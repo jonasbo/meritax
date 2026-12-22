@@ -10,12 +10,12 @@ import { MixScreen, MixData } from "mix.slint";
 import { OutlookScreen, OutlookData } from "outlook.slint";
 import { PlanScreen, PlanData } from "plan.slint";
 import { AboutScreen, AboutData, UpdateData } from "about.slint";
-import { AdminScreen, AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, YearForm } from "admin.slint";
+import { AdminScreen, AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, SplitQuestion, YearForm } from "admin.slint";
 import { Palette, AboutSlint } from "std-widgets.slint";
 
 export {
     Ui, GrowthData, PortfolioData, StartData, TxData, FormData, TaxData, SimData, PlanData, AboutData, UpdateData,
-    AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, YearForm, MixData, OutlookData, BankData
+    AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, SplitQuestion, YearForm, MixData, OutlookData, BankData
 }
 
 export global AppData {
@@ -152,6 +152,42 @@ component TopBar inherits Rectangle {
     }
 }
 
+component SplitBanner inherits Rectangle {
+    background: Theme.accent-soft;
+    vertical-stretch: 0;
+    VerticalLayout {
+        VerticalLayout {
+            padding: 12px;
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 8px;
+            Label {
+                text: SplitQuestion.text;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Label {
+                text: "Heb je de transacties van vóór die dag al in nieuwe stuks ingevoerd, dan klopt het aantal al. Je kan je keuze later wijzigen bij Beheer.";
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Button {
+                    text: "Omrekenen naar " + SplitQuestion.converted;
+                    clicked => { SplitQuestion.answer(SplitQuestion.split, true); }
+                }
+                Button {
+                    text: SplitQuestion.now + " klopt al";
+                    clicked => { SplitQuestion.answer(SplitQuestion.split, false); }
+                }
+            }
+            if SplitQuestion.error != "": ErrorText { text: SplitQuestion.error; }
+        }
+        Rectangle { height: 1px; background: Theme.line; }
+    }
+}
+
 component ConfirmDelete inherits Rectangle {
     background: #00000099;
     // swallows clicks on the page behind
@@ -218,6 +254,7 @@ export component MainWindow inherits Window {
         VerticalLayout {
             horizontal-stretch: 1;
             TopBar { }
+            if SplitQuestion.open: SplitBanner { }
             if AppData.screen == 0: PortfolioScreen { error: AppData.error; }
             if AppData.screen == 1: TransactionsScreen { error: AppData.error; }
             if AppData.screen == 2: TaxScreen { error: AppData.error; }

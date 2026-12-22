@@ -102,8 +102,7 @@ fn add_demo_sale(path: &Path) -> Result<(), Box<dyn Error>> {
             ..quote
         });
     }
-    let news = store.save_refresh(&refresh)?;
-    check("the split applies", news.len() == 1 && news[0].applied);
+    store.save_refresh(&refresh)?;
     Ok(())
 }
 
@@ -270,6 +269,21 @@ fn buy_and_price(w: &MainWindow) {
         "portfolio value",
         value.is_some_and(|k| k.value == "€ 480,00"),
     );
+}
+
+/// Converts the units, after a look at what Beheer says about the split.
+fn answer_split(w: &MainWindow) {
+    let applied = || {
+        let row = w.global::<AdminData>().get_splits().rows.row_data(0);
+        let cell = row.and_then(|r| r.cells.row_data(4));
+        cell.map_or_else(String::new, |c| c.text.into())
+    };
+    let question = w.global::<SplitQuestion>();
+    check("the split is a question", question.get_open());
+    check("not applied yet", applied() == "nog te kiezen");
+    question.invoke_answer(question.get_split(), true);
+    check("the question is gone", !question.get_open());
+    check("the split applies", applied() == "ja");
 }
 
 /// A large purchase, so that the planner has a gain to propose.
@@ -698,15 +712,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         app.reload();
     });
-    let mut first = Some(sale);
+    // the reported split waits for its answer first
+    let dark: Vec<Step> = vec![sale, scheme(true), step(|w| show(w, 0))];
+    add(&app, "splitsing-vraag", "donker", dark);
+    add(&app, "splitsing-vraag", "licht", vec![scheme(false)]);
+    let mut first = Some(step(answer_split));
     for (dark, label) in [(false, "licht"), (true, "donker")] {
         for (name, mut steps) in screens() {
             steps.insert(0, scheme(dark));
             if !name.starts_with("beheer") {
                 steps.insert(0, step(move |w| resize(w, size.1)));
             }
-            if let Some(sale) = first.take() {
-                steps.insert(0, sale);
+            if let Some(answer) = first.take() {
+                steps.insert(0, answer);
             }
             add(&app, name, label, steps);
         }

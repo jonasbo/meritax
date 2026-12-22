@@ -719,7 +719,7 @@ fn split(instrument_id: InstrumentId, date: NaiveDate, new_units: Decimal) -> Sp
 }
 
 #[test]
-fn a_reported_split_applies_once_and_adjusts_old_quotes() {
+fn a_reported_split_waits_for_an_answer_and_adjusts_old_quotes() {
     let mut store = Store::open_in_memory().unwrap();
     let (account, id) = seed(&mut store);
     store.add_trade(&buy(account, id, dec!(10))).unwrap();
@@ -748,24 +748,34 @@ fn a_reported_split_applies_once_and_adjusts_old_quotes() {
         closes: vec![close(day(2026, 1, 8), dec!(29))],
         ..PriceRefresh::default()
     };
-    let news = store.save_refresh(&refresh).unwrap();
-    assert_eq!(news.len(), 1);
-    assert!(news[0].applied);
-    assert_eq!(store.portfolio().unwrap().splits, refresh.splits);
+    store.save_refresh(&refresh).unwrap();
+    let stored = store.splits().unwrap().remove(0);
+    assert!(!stored.applied && !stored.answered);
+    assert!(store.portfolio().unwrap().splits.is_empty());
+    // the prices are those of the new units either way
     assert_eq!(store.quotes().unwrap()[0].price_eur, dec!(30));
     let expected = [(day(2026, 1, 8), dec!(29)), (day(2026, 1, 9), dec!(30))];
     assert_eq!(store.prices().unwrap()[&id], expected.into());
 
-    // turned off, it stays off, and prices stay adjusted
-    let stored = store.splits().unwrap().remove(0);
-    store.update_split(stored.id, &stored.split, false).unwrap();
-    assert!(store.save_refresh(&refresh).unwrap().is_empty());
-    assert!(store.portfolio().unwrap().splits.is_empty());
-    assert_eq!(store.prices().unwrap()[&id], expected.into());
+    // another refresh keeps the question open, and later the answer
+    store.save_refresh(&refresh).unwrap();
+    assert_eq!(store.splits().unwrap(), std::slice::from_ref(&stored));
+    for applied in [true, false] {
+        store
+            .update_split(stored.id, &stored.split, applied)
+            .unwrap();
+        store.save_refresh(&refresh).unwrap();
+        let split = store.splits().unwrap().remove(0);
+        assert!(split.answered);
+        assert_eq!(split.applied, applied);
+        let in_use = store.portfolio().unwrap().splits.len();
+        assert_eq!(in_use, usize::from(applied));
+        assert_eq!(store.prices().unwrap()[&id], expected.into());
+    }
 }
 
 #[test]
-fn a_split_that_the_sales_contradict_is_not_applied() {
+fn a_split_that_the_sales_contradict_cannot_be_applied() {
     let mut store = Store::open_in_memory().unwrap();
     let (account, id) = seed(&mut store);
     store.add_trade(&buy(account, id, dec!(10))).unwrap();
@@ -776,13 +786,14 @@ fn a_split_that_the_sales_contradict_is_not_applied() {
         splits: vec![reverse.clone()],
         ..PriceRefresh::default()
     };
-    let news = store.save_refresh(&refresh).unwrap();
-    assert!(!news[0].applied);
-    assert!(store.portfolio().unwrap().splits.is_empty());
+    store.save_refresh(&refresh).unwrap();
+    let stored = store.splits().unwrap().remove(0);
     assert!(matches!(
-        store.update_split(news[0].id, &reverse, true),
+        store.update_split(stored.id, &reverse, true),
         Err(StoreError::Engine(EngineError::Oversold(_)))
     ));
+    // so the question stays
+    assert_eq!(store.splits().unwrap(), [stored]);
 }
 
 #[test]
@@ -809,11 +820,12 @@ fn yahoo_takes_over_a_split_typed_a_few_days_off() {
         splits: vec![split(id, day(2026, 3, 2), dec!(4))],
         ..PriceRefresh::default()
     };
-    assert!(store.save_refresh(&refresh).unwrap().is_empty());
+    store.save_refresh(&refresh).unwrap();
     let splits = store.splits().unwrap();
     assert_eq!(splits.len(), 1);
     assert_eq!(splits[0].split, refresh.splits[0]);
     assert_eq!(splits[0].source, "yahoo");
+    assert!(splits[0].applied && splits[0].answered);
     store.delete_split(splits[0].id).unwrap();
     assert!(store.splits().unwrap().is_empty());
 }
