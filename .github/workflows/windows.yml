@@ -45,6 +45,7 @@ jobs:
             # in %LOCALAPPDATA%\meritax.
             vpk pack --packId MeritaxApp --packTitle meritax --packAuthors meritax `
               --packVersion $version --packDir package --mainExe meritax.exe --outputDir $folder `
+              --icon crates\app\icon\icon.ico `
               --shortcuts StartMenuRoot --delta None --noPortable --skip-updates
           }
 
