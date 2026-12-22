@@ -400,6 +400,9 @@ impl Controller {
         bind!(PlanData, on_calculate, |c| c.plan());
 
         bind!(crate::AboutData, on_backup, |c| c.backup());
+        bind!(crate::UpdateData, on_check, |c| c.check_updates());
+        bind!(crate::UpdateData, on_install, |c| c.install_update());
+        bind!(crate::UpdateData, on_task_ready, |c| c.update_task_ready());
         self.bind_admin(ui);
         self.bind_bank(ui);
     }

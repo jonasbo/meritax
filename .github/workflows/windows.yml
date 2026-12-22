@@ -11,12 +11,15 @@ permissions:
 
 concurrency:
   group: windows-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a run may be publishing a release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
@@ -27,37 +30,69 @@ jobs:
       - run: cargo build --release --locked -p meritax-app
 
       - name: Build the installer
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.4.3 -y --no-progress }
-          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages.Where({ $_.name -eq 'meritax-app' }).version
-          & $iscc "/DAppVersion=$version" installer\meritax.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Install, start and uninstall
+        id: pack
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $dir = "$env:RUNNER_TEMP\meritax-app"
-          $setup = Start-Process dist\meritax-setup.exe '/VERYSILENT', '/SUPPRESSMSGBOXES', "/DIR=$dir" -Wait -PassThru
-          if ($setup.ExitCode) { throw "setup failed: $($setup.ExitCode)" }
-          # Runners have no graphics card.
-          $env:SLINT_BACKEND = 'winit-software'
-          $app = Start-Process "$dir\meritax.exe" -PassThru
-          Start-Sleep 8
-          if ($app.HasExited) { throw "the app stopped: $($app.ExitCode)" }
-          $app.Refresh()
-          if ($app.MainWindowTitle -ne 'meritax') { throw "no window: '$($app.MainWindowTitle)'" }
-          $db = "$env:LOCALAPPDATA\meritax\meritax.db"
-          if (-not (Test-Path $db)) { throw "no database at $db" }
-          Stop-Process $app
-          $app.WaitForExit()
-          Start-Process "$dir\unins000.exe" '/VERYSILENT' -Wait
-          if (-not (Test-Path $db)) { throw 'uninstalling removed the database' }
+          $PSNativeCommandUseErrorActionPreference = $true
+          # The same version as the velopack crate.
+          dotnet tool install --global vpk --version 1.2.161
+          New-Item package -ItemType Directory | Out-Null
+          Copy-Item target\release\meritax.exe, LICENSE package
+
+          function New-Package([string] $version, [string] $folder) {
+            # Never use the ID meritax: Velopack empties %LOCALAPPDATA%\<ID>, and the database is
+            # in %LOCALAPPDATA%\meritax.
+            vpk pack --packId MeritaxApp --packTitle meritax --packAuthors meritax `
+              --packVersion $version --packDir package --mainExe meritax.exe --outputDir $folder `
+              --shortcuts StartMenuRoot --delta None --noPortable --skip-updates
+          }
+
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages.Where({ $_.name -eq 'meritax-app' }).version
+          New-Package $version dist
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+          # The same app as a newer version, to test the update with.
+          $number = [version]$version
+          $next = "$($number.Major).$($number.Minor).$($number.Build + 1)"
+          New-Package $next "$env:RUNNER_TEMP\next"
+          "next=$next" >> $env:GITHUB_OUTPUT
+
+      - name: Install, update and uninstall
+        shell: pwsh
+        run: >
+          .github\test-installer.ps1
+          -Setup dist\MeritaxApp-win-Setup.exe
+          -Updates "$env:RUNNER_TEMP\next"
+          -NewVersion ${{ steps.pack.outputs.next }}
 
       - uses: actions/upload-artifact@v7
         with:
           name: meritax-setup
-          path: dist/meritax-setup.exe
+          path: dist
           if-no-files-found: error
+
+  # Publishes a version that has no release yet, so raising the version on main makes a release.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: meritax-setup
+          path: dist
+      - name: Publish a new version
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG is already released."
+          else
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "meritax ${TAG#v}" --generate-notes
+          fi

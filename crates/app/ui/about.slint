@@ -10,6 +10,20 @@ export global AboutData {
     callback backup();
 }
 
+export global UpdateData {
+    // false when the app runs without its installer, such as from cargo
+    in-out property <bool> installed;
+    in-out property <bool> busy;
+    // the version that can be installed; empty if there is none
+    in-out property <string> version;
+    in-out property <string> status;
+    in-out property <bool> status-error;
+    callback check();
+    callback install();
+    // the update thread has finished
+    callback task-ready();
+}
+
 export component AboutScreen inherits Page {
     Card {
         title: "Over meritax";
@@ -38,6 +52,41 @@ export component AboutScreen inherits Page {
             if AboutData.status != "": Label {
                 text: AboutData.status;
                 color: AboutData.status-error ? Theme.neg : Theme.pos;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Card {
+        title: "Updates";
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Label {
+                text: !UpdateData.installed
+                    ? "Deze versie is niet met het installatieprogramma geïnstalleerd en kan zichzelf niet bijwerken."
+                    : UpdateData.version != ""
+                    ? "Versie " + UpdateData.version + " is beschikbaar. meritax sluit om bij te werken en start daarna opnieuw. Je database blijft staan."
+                    : "meritax zoekt bij het starten naar een nieuwe versie op GitHub.";
+                wrap: word-wrap;
+            }
+            if UpdateData.installed: HorizontalLayout {
+                alignment: start;
+                Button {
+                    primary: UpdateData.version != "";
+                    enabled: !UpdateData.busy;
+                    text: UpdateData.busy ? "Bezig…" : UpdateData.version != "" ? "Bijwerken en herstarten" : "Zoek updates";
+                    clicked => {
+                        if (UpdateData.version != "") {
+                            UpdateData.install();
+                        } else {
+                            UpdateData.check();
+                        }
+                    }
+                }
+            }
+            if UpdateData.status != "": Label {
+                text: UpdateData.status;
+                color: UpdateData.status-error ? Theme.neg : Theme.pos;
                 wrap: word-wrap;
             }
         }

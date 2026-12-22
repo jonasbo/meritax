@@ -10,6 +10,7 @@ mod plan;
 mod prices;
 mod screens;
 mod trades;
+mod update;
 
 use std::cell::{RefCell, RefMut};
 use std::collections::HashSet;
@@ -22,6 +23,7 @@ use meritax_core::{DayValue, InstrumentId, Portfolio, Report, TradeId, calculate
 use meritax_store::{Allocation, PriceRefresh, Quote, Store, StoredSplit, Target, default_path};
 use slint::ComponentHandle;
 
+use crate::update::Update;
 use crate::view::{Sort, mix::add_metals};
 use crate::{AboutData, AppData, BankData, ErrorWindow, MainWindow, errors};
 
@@ -60,6 +62,9 @@ struct State {
     online: bool,
     /// Days whose rate was looked up since the start, to ask only once.
     asked_rates: HashSet<NaiveDate>,
+    /// The update check or download that is running, and the update that was found.
+    update_task: Option<Receiver<update::Outcome>>,
+    update: Option<Update>,
     forms: admin::Editing,
     import: Option<bank::Import>,
 }
@@ -188,6 +193,8 @@ impl App {
                 editing: None,
                 deleting: None,
                 prices: None,
+                update_task: None,
+                update: None,
                 online: false,
                 asked_rates: HashSet::new(),
                 forms: Default::default(),
@@ -201,10 +208,11 @@ impl App {
         Ok(App { window, controller })
     }
 
-    /// From now on, looks up exchange rates that are missing.
+    /// From now on, looks up exchange rates that are missing. Also looks for an update, once.
     pub fn go_online(&self) {
         self.controller.state().online = true;
         self.controller.fetch_missing_rates();
+        self.controller.check_updates_at_start();
     }
 
     /// Reads the database again.
