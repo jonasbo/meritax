@@ -181,8 +181,9 @@ pub fn to_trade(
 }
 
 /// The fields that show `trade`. A net amount that follows from the rest is left empty,
-/// so that it follows along when the price changes.
-pub fn from_trade(trade: &Trade) -> Input {
+/// so that it follows along when the price changes. The same goes for the official rate of
+/// that day.
+pub fn from_trade(trade: &Trade, official_rate: Option<Decimal>) -> Input {
     let plain = |v: Option<Decimal>| v.map(format::plain).unwrap_or_default();
     let mut input = Input {
         account_id: Some(trade.account_id),
@@ -193,7 +194,7 @@ pub fn from_trade(trade: &Trade) -> Input {
         quantity: format::plain(trade.quantity),
         price: format::plain(trade.price),
         currency: trade.currency,
-        rate: plain(trade.fx_rate),
+        rate: plain(trade.fx_rate.filter(|_| trade.fx_rate != official_rate)),
         fees: plain(trade.fees_eur),
         net: String::new(),
         withheld: plain(trade.tax_withheld_eur),
@@ -304,6 +305,19 @@ mod tests {
     }
 
     #[test]
+    fn the_official_rate_is_left_to_the_app() {
+        let usd = Input {
+            currency: Currency::Usd,
+            rate: "1,25".into(),
+            ..input()
+        };
+        let trade = to_trade(&usd, 0, None, false).unwrap();
+        assert_eq!(from_trade(&trade, Some(dec!(1.25))).rate, "");
+        assert_eq!(from_trade(&trade, Some(dec!(1.2))).rate, "1,25");
+        assert_eq!(from_trade(&trade, None).rate, "1,25");
+    }
+
+    #[test]
     fn explains_bad_input() {
         let message = |input: Input| to_trade(&input, 0, FEE, true).unwrap_err();
         assert!(
@@ -353,7 +367,7 @@ mod tests {
     #[test]
     fn editing_keeps_the_stored_values() {
         let stored = to_trade(&input(), 7, FEE, true).unwrap();
-        let fields = from_trade(&stored);
+        let fields = from_trade(&stored, None);
         assert_eq!(fields.net, "");
         assert_eq!(to_trade(&fields, 7, FEE, false), Ok(stored.clone()));
 
@@ -362,7 +376,7 @@ mod tests {
             net_eur: Some(dec!(523)),
             ..stored
         };
-        let fields = from_trade(&unknown_fees);
+        let fields = from_trade(&unknown_fees, None);
         assert_eq!(fields.net, "523");
         assert_eq!(to_trade(&fields, 7, FEE, false), Ok(unknown_fees));
     }

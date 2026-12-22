@@ -211,6 +211,32 @@ pub fn quote(
     })
 }
 
+/// The split form: `new` units for every `old` ones.
+pub fn split(
+    instrument_id: Option<InstrumentId>,
+    day: &str,
+    new: &str,
+    old: &str,
+    today: NaiveDate,
+) -> Result<Split, String> {
+    let instrument_id = instrument_id.ok_or("Kies een ETF.")?;
+    let date = date("Datum", day)?;
+    if date > today {
+        return Err("De datum mag niet in de toekomst liggen.".into());
+    }
+    let new_units = positive("Nieuwe stuks", new)?;
+    let old_units = positive("Oude stuks", old)?;
+    if new_units == old_units {
+        return Err("Evenveel nieuwe als oude stuks is geen splitsing.".into());
+    }
+    Ok(Split {
+        instrument_id,
+        date,
+        new_units,
+        old_units,
+    })
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct YearInput {
     pub year: String,

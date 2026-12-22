@@ -8,9 +8,10 @@ use meritax_core::*;
 use rusqlite::{Connection, Params, Row, Transaction, TransactionBehavior, params};
 use rust_decimal::Decimal;
 
+use crate::prices::RATE_DAYS;
 use crate::schema::{self, MIGRATIONS, State};
 use crate::sql::{Cur, Day, Dec, Dir, Stamp, Tob, dec, opt_dec};
-use crate::{Close, Result, StoreError};
+use crate::{Close, PriceRefresh, Result, StoreError};
 
 /// Latest known price of an instrument.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +31,21 @@ pub struct Allocation {
     pub region: String,
     pub pct: Decimal,
 }
+
+/// A share split as recorded or reported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredSplit {
+    pub id: i64,
+    pub split: Split,
+    /// "yahoo" or "manual".
+    pub source: String,
+    /// False if the recorded units already are the new ones.
+    pub applied: bool,
+}
+
+const YAHOO: &str = "yahoo";
+/// Two reports of the same split can differ by this many days.
+const SAME_SPLIT_DAYS: i64 = 7;
 
 /// The country name for the part of a region without known countries.
 pub const UNKNOWN_COUNTRY: &str = "Overig";
@@ -125,8 +141,19 @@ impl Store {
         is_empty(&self.conn)
     }
 
-    /// The newest quote per instrument.
+    /// The newest quote per instrument, adjusted for splits since then.
     pub fn quotes(&self) -> Result<Vec<Quote>> {
+        let splits = self.price_splits()?;
+        let mut quotes = self.stored_quotes()?;
+        for quote in &mut quotes {
+            quote.price_eur = splits
+                .split_factor(quote.instrument_id, quote.at.date_naive(), None)
+                .price(quote.price_eur);
+        }
+        Ok(quotes)
+    }
+
+    fn stored_quotes(&self) -> Result<Vec<Quote>> {
         query(
             &self.conn,
             "SELECT instrument_id, at, price_eur, source FROM price AS p
@@ -146,14 +173,24 @@ impl Store {
 
     /// Closing prices per day. Days without a stored close use a quote of that day, and the
     /// newest quote always counts, so that the last day matches the current value.
+    /// All are adjusted for later splits.
     pub fn prices(&self) -> Result<Prices> {
+        // Quotes are kept as they were; the closes of Yahoo know the splits that Yahoo reports.
+        let all = self.price_splits()?;
+        let unknown_to_yahoo = splits_only(
+            self.splits()?
+                .into_iter()
+                .filter(|s| s.applied && s.source != YAHOO),
+        );
         let quotes = query(
             &self.conn,
             "SELECT instrument_id, at, price_eur FROM price ORDER BY at",
             [],
             |r| {
                 let at = r.get::<_, Stamp>("at")?.0.date_naive();
-                Ok((r.get("instrument_id")?, at, dec(r, "price_eur")?))
+                let id = r.get("instrument_id")?;
+                let price = all.split_factor(id, at, None).price(dec(r, "price_eur")?);
+                Ok((id, at, price))
             },
         )?;
         let closes = query(
@@ -162,7 +199,9 @@ impl Store {
             [],
             |r| {
                 let date = r.get::<_, Day>("date")?.0;
-                Ok((r.get("instrument_id")?, date, dec(r, "close_eur")?))
+                let id = r.get("instrument_id")?;
+                let splits = unknown_to_yahoo.split_factor(id, date, None);
+                Ok((id, date, splits.price(dec(r, "close_eur")?)))
             },
         )?;
         let newest = self
@@ -174,6 +213,73 @@ impl Store {
             prices.entry(id).or_default().insert(date, price);
         }
         Ok(prices)
+    }
+
+    /// All splits, newest first.
+    pub fn splits(&self) -> Result<Vec<StoredSplit>> {
+        load_splits(&self.conn)
+    }
+
+    /// The splits that change prices: also those the recorded units already include.
+    fn price_splits(&self) -> Result<Portfolio> {
+        let all = self.splits()?.into_iter();
+        Ok(splits_only(all.filter(|s| s.applied || s.source == YAHOO)))
+    }
+
+    /// Records a split by hand and applies it.
+    pub fn add_split(&mut self, split: &Split) -> Result<()> {
+        self.validated(|tx| {
+            free_split_day(tx, split, None)?;
+            insert_split(tx, split, "manual", true).map(drop)
+        })
+    }
+
+    /// Replaces the split with the same id. Its source stays.
+    pub fn update_split(&mut self, id: i64, split: &Split, applied: bool) -> Result<()> {
+        self.validated(|tx| {
+            free_split_day(tx, split, Some(id))?;
+            let changed = tx.execute(
+                "UPDATE share_split SET instrument_id = ?2, date = ?3, new_units = ?4,
+                     old_units = ?5, applied = ?6
+                 WHERE id = ?1",
+                params![
+                    id,
+                    split.instrument_id,
+                    Day(split.date),
+                    Dec(split.new_units),
+                    Dec(split.old_units),
+                    applied,
+                ],
+            )?;
+            found(changed, "split", id)
+        })
+    }
+
+    pub fn delete_split(&mut self, id: i64) -> Result<()> {
+        self.validated(|tx| {
+            let changed = tx.execute("DELETE FROM share_split WHERE id = ?1", [id])?;
+            found(changed, "split", id)
+        })
+    }
+
+    /// Saves everything a refresh brought, in one transaction, as closes and splits belong
+    /// together. Returns the splits that are new and change recorded units.
+    pub fn save_refresh(&mut self, refresh: &PriceRefresh) -> Result<Vec<StoredSplit>> {
+        let mut news = Vec::new();
+        self.validated(|tx| {
+            for split in &refresh.splits {
+                news.extend(save_reported_split(tx, split)?);
+            }
+            for quote in &refresh.quotes {
+                insert_quote(tx, quote)?;
+            }
+            insert_closes(tx, &refresh.closes)?;
+            for (date, rate) in &refresh.rates {
+                insert_fx_rate(tx, Currency::Usd, *date, *rate, ECB)?;
+            }
+            Ok(())
+        })?;
+        Ok(news)
     }
 
     pub fn allocations(&self) -> Result<Vec<Allocation>> {
@@ -475,19 +581,7 @@ impl Store {
     /// Adds daily closing prices, replacing those already stored for the same day.
     pub fn save_closes(&mut self, closes: &[Close]) -> Result<()> {
         let tx = self.conn.transaction()?;
-        {
-            let mut insert = tx.prepare(
-                "INSERT OR REPLACE INTO price_history (instrument_id, date, close_eur)
-                 VALUES (?1, ?2, ?3)",
-            )?;
-            for close in closes {
-                insert.execute(params![
-                    close.instrument_id,
-                    Day(close.date),
-                    Dec(close.price_eur)
-                ])?;
-            }
-        }
+        insert_closes(&tx, closes)?;
         tx.commit()?;
         Ok(())
     }
@@ -506,14 +600,41 @@ impl Store {
             ));
         }
         // Trades without a rate of their own use this one, so it is checked too.
-        self.validated(|tx| {
-            tx.execute(
-                "INSERT OR REPLACE INTO fx_rate (currency, date, rate, source)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![Cur(currency), Day(date), Dec(rate), source],
-            )?;
-            Ok(())
-        })
+        self.validated(|tx| insert_fx_rate(tx, currency, date, rate, source))
+    }
+
+    /// The rate that a trade of `date` without a rate of its own uses.
+    pub fn fx_rate(&self, currency: Currency, date: NaiveDate) -> Result<Option<Decimal>> {
+        let sql = format!("SELECT {}", rate_of("?1", "?2"));
+        let rate: Option<Dec> =
+            self.conn
+                .query_row(&sql, params![Cur(currency), Day(date)], |r| r.get(0))?;
+        Ok(rate.map(|r| r.0))
+    }
+
+    /// True if the official rate of `date` is not known yet, or could still change.
+    pub fn needs_rate(&self, currency: Currency, date: NaiveDate) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT NOT (
+                 EXISTS (SELECT 1 FROM fx_rate WHERE currency = ?1 AND source = ?3
+                         AND date BETWEEN date(?2, ?4) AND ?2)
+                 AND EXISTS (SELECT 1 FROM fx_rate WHERE currency = ?1 AND source = ?3
+                         AND date >= ?2))",
+            params![Cur(currency), Day(date), ECB, format!("-{RATE_DAYS} days")],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The days until `today` of dollar trades without a rate of their own.
+    pub fn rate_days(&self, today: NaiveDate) -> Result<Vec<NaiveDate>> {
+        query(
+            &self.conn,
+            "SELECT DISTINCT trade_date FROM trade
+             WHERE currency = 'USD' AND fx_rate IS NULL AND trade_date <= ?1
+             ORDER BY trade_date",
+            [Day(today)],
+            |r| Ok(r.get::<_, Day>(0)?.0),
+        )
     }
 
     /// Adds the year, or replaces its amounts.
@@ -641,13 +762,14 @@ pub(crate) fn load_portfolio(conn: &Connection) -> Result<Portfolio> {
         })?,
         accounts: load_accounts(conn)?,
         instruments: query(conn, "SELECT * FROM instrument ORDER BY id", [], instrument)?,
-        // A trade without its own rate takes the saved rate of its date.
+        // A trade without its own rate takes the official one.
         trades: query(
             conn,
-            "SELECT t.*, coalesce(t.fx_rate, f.rate) AS rate
-             FROM trade AS t
-             LEFT JOIN fx_rate AS f ON f.currency = t.currency AND f.date = t.trade_date
-             ORDER BY t.trade_date, t.id",
+            &format!(
+                "SELECT t.*, coalesce(t.fx_rate, {}) AS rate
+                 FROM trade AS t ORDER BY t.trade_date, t.id",
+                rate_of("t.currency", "t.trade_date")
+            ),
             [],
             trade,
         )?,
@@ -665,6 +787,11 @@ pub(crate) fn load_portfolio(conn: &Connection) -> Result<Portfolio> {
                 })
             },
         )?,
+        splits: load_splits(conn)?
+            .into_iter()
+            .filter(|s| s.applied)
+            .map(|s| s.split)
+            .collect(),
         tax_years: query(conn, "SELECT * FROM tax_year ORDER BY year", [], |r| {
             Ok(TaxYear {
                 year: r.get("year")?,
@@ -675,6 +802,145 @@ pub(crate) fn load_portfolio(conn: &Connection) -> Result<Portfolio> {
             })
         })?,
     })
+}
+
+const ECB: &str = "ecb";
+
+/// SQL for the ECB rate of a day, or of the last working day before it. Older versions of the
+/// app saved a rate of Yahoo for some days, which counts until the ECB's is there.
+fn rate_of(currency: &str, date: &str) -> String {
+    format!(
+        "coalesce(
+             (SELECT rate FROM fx_rate WHERE currency = {currency} AND source = '{ECB}'
+              AND date BETWEEN date({date}, '-{RATE_DAYS} days') AND {date}
+              ORDER BY date DESC LIMIT 1),
+             (SELECT rate FROM fx_rate WHERE currency = {currency} AND date = {date}))"
+    )
+}
+
+fn insert_fx_rate(
+    conn: &Connection,
+    currency: Currency,
+    date: NaiveDate,
+    rate: Decimal,
+    source: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO fx_rate (currency, date, rate, source) VALUES (?1, ?2, ?3, ?4)",
+        params![Cur(currency), Day(date), Dec(rate), source],
+    )?;
+    Ok(())
+}
+
+fn insert_closes(conn: &Connection, closes: &[Close]) -> Result<()> {
+    let mut insert = conn.prepare(
+        "INSERT OR REPLACE INTO price_history (instrument_id, date, close_eur)
+         VALUES (?1, ?2, ?3)",
+    )?;
+    for close in closes {
+        insert.execute(params![
+            close.instrument_id,
+            Day(close.date),
+            Dec(close.price_eur)
+        ])?;
+    }
+    Ok(())
+}
+
+fn load_splits(conn: &Connection) -> Result<Vec<StoredSplit>> {
+    query(
+        conn,
+        "SELECT * FROM share_split ORDER BY date DESC, id",
+        [],
+        |r| {
+            Ok(StoredSplit {
+                id: r.get("id")?,
+                split: Split {
+                    instrument_id: r.get("instrument_id")?,
+                    date: r.get::<_, Day>("date")?.0,
+                    new_units: dec(r, "new_units")?,
+                    old_units: dec(r, "old_units")?,
+                },
+                source: r.get("source")?,
+                applied: r.get("applied")?,
+            })
+        },
+    )
+}
+
+/// A portfolio of nothing but these splits, to compare prices with.
+fn splits_only(splits: impl Iterator<Item = StoredSplit>) -> Portfolio {
+    Portfolio {
+        splits: splits.map(|s| s.split).collect(),
+        ..Portfolio::default()
+    }
+}
+
+fn free_split_day(conn: &Connection, split: &Split, own: Option<i64>) -> Result<()> {
+    let taken: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM share_split
+                        WHERE instrument_id = ?1 AND date = ?2 AND id IS NOT ?3)",
+        params![split.instrument_id, Day(split.date), own],
+        |r| r.get(0),
+    )?;
+    if taken {
+        return Err(StoreError::DuplicateSplit(split.date));
+    }
+    Ok(())
+}
+
+fn insert_split(conn: &Connection, split: &Split, source: &str, applied: bool) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO share_split (instrument_id, date, new_units, old_units, source, applied)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            split.instrument_id,
+            Day(split.date),
+            Dec(split.new_units),
+            Dec(split.old_units),
+            source,
+            applied,
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Saves a split that Yahoo reports. One that was known keeps its choice whether it applies;
+/// a new one applies, unless the recorded sales then no longer fit.
+/// Returns the split if it is new and there are units from before it.
+fn save_reported_split(conn: &Connection, split: &Split) -> Result<Option<StoredSplit>> {
+    let known = load_splits(conn)?.into_iter().find(|s| {
+        let days = (s.split.date - split.date).num_days().abs();
+        s.split.instrument_id == split.instrument_id
+            && (days == 0
+                || (days <= SAME_SPLIT_DAYS
+                    && s.split.new_units * split.old_units == s.split.old_units * split.new_units))
+    });
+    if let Some(known) = &known {
+        if known.split == *split && known.source == YAHOO {
+            return Ok(None);
+        }
+        conn.execute("DELETE FROM share_split WHERE id = ?1", [known.id])?;
+    }
+    // The closes from before now arrive adjusted; none may stay behind that are not.
+    conn.execute(
+        "DELETE FROM price_history WHERE instrument_id = ?1",
+        [split.instrument_id],
+    )?;
+    let mut applied = known.as_ref().is_none_or(|k| k.applied);
+    let id = insert_split(conn, split, YAHOO, applied)?;
+    let portfolio = load_portfolio(conn)?;
+    if applied && check(&portfolio).is_err() {
+        applied = false;
+        conn.execute("UPDATE share_split SET applied = 0 WHERE id = ?1", [id])?;
+    }
+    let matters = portfolio.split_changes_units(split.instrument_id, split.date);
+    Ok((known.is_none() && matters).then(|| StoredSplit {
+        id,
+        split: split.clone(),
+        source: YAHOO.into(),
+        applied,
+    }))
 }
 
 fn load_accounts(conn: &Connection) -> Result<Vec<Account>> {

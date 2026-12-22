@@ -14,7 +14,15 @@ fn run_with(text: &str, change: impl FnOnce(&mut Mapping, &mut Decisions)) -> Re
     };
     change(&mut mapping, &mut decisions);
     let (portfolio, _) = fixtures::data();
-    review(&sheet, &mapping, &decisions, &portfolio, day(2026, 12, 22))
+    let rates = |date| (date == day(2026, 4, 7)).then_some(dec!(1.25));
+    review(
+        &sheet,
+        &mapping,
+        &decisions,
+        &portfolio,
+        &rates,
+        day(2026, 12, 22),
+    )
 }
 
 fn run(rows: &str) -> Review {
@@ -217,4 +225,16 @@ fn asks_for_what_is_missing() {
     assert!(problem.contains("Prijs per stuk") && problem.contains("ISIN"));
     let problem = run_with(&format!("{HEAD}{PLAIN}"), |_, d| d.account = None).problem;
     assert!(problem.unwrap().contains("rekening"));
+}
+
+#[test]
+fn the_official_rate_makes_a_dollar_row_complete() {
+    let row = |date| format!("{date};Koop;XX0000000001;;10;50,00;USD;;;;;\n");
+    let known = run(&row("07/04/2026"));
+    assert_eq!(known.problem, None);
+    assert!(only(&known).note.contains("ECB: 1,25"));
+    // the store looks the rate up itself, so that it can still be corrected
+    assert_eq!(known.trades[0].fx_rate, None);
+    let unknown = run(&row("08/04/2026"));
+    assert!(unknown.problem.unwrap().contains("Wisselkoers"));
 }

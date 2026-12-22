@@ -4,6 +4,7 @@ use chrono::{Datelike, NaiveDate};
 use meritax_core::*;
 use rust_decimal::Decimal;
 
+use super::splits::ratio;
 use super::*;
 use crate::format::{self, DASH};
 
@@ -35,6 +36,8 @@ pub struct Entry {
     pub quantity: Decimal,
     pub price: Option<Decimal>,
     pub currency: Currency,
+    /// Of a trade in dollars, if known.
+    pub rate: Option<Decimal>,
     pub gross: Option<Decimal>,
     pub fees: Option<Decimal>,
     pub net: Option<Decimal>,
@@ -55,12 +58,19 @@ pub fn symbol(currency: Currency) -> &'static str {
 }
 
 /// EUR cost per unit of a purchase, and whether it is an estimate.
-fn unit_cost(trade: &Trade, instrument: Option<&Instrument>) -> Option<(Decimal, bool)> {
+fn unit_cost(portfolio: &Portfolio, trade: &Trade) -> Option<(Decimal, bool)> {
     if trade.trade_date.year() < 2026 {
-        return instrument?
+        let close = instrument(portfolio, trade.instrument_id)?
             .close_2025
-            .as_ref()
-            .map(|c| (c.price_eur, false));
+            .as_ref()?;
+        let splits =
+            portfolio.split_factor(trade.instrument_id, trade.trade_date, Some(close.date));
+        if splits.is_none() {
+            return Some((close.price_eur, false));
+        }
+        // the units of the trade had become others when the year closed
+        let value = splits.units(trade.quantity)?.checked_mul(close.price_eur)?;
+        return value.checked_div(trade.quantity).map(|p| (p, false));
     }
     match (trade.currency, trade.fx_rate) {
         (Currency::Eur, _) => Some((trade.price, false)),
@@ -87,6 +97,7 @@ fn base_entry(portfolio: &Portfolio, account_id: AccountId, instrument_id: Instr
         quantity: Decimal::ZERO,
         price: None,
         currency: Currency::Eur,
+        rate: None,
         gross: None,
         fees: None,
         net: None,
@@ -100,9 +111,7 @@ fn base_entry(portfolio: &Portfolio, account_id: AccountId, instrument_id: Instr
 
 fn trade_entry(portfolio: &Portfolio, report: &Report, trade: &Trade) -> Entry {
     let buy = trade.side == Side::Buy;
-    let cost = buy
-        .then(|| unit_cost(trade, instrument(portfolio, trade.instrument_id)))
-        .flatten();
+    let cost = buy.then(|| unit_cost(portfolio, trade)).flatten();
     let sale = report.sales.iter().find(|s| s.trade_id == trade.id);
     Entry {
         trade_id: Some(trade.id),
@@ -112,6 +121,7 @@ fn trade_entry(portfolio: &Portfolio, report: &Report, trade: &Trade) -> Entry {
         quantity: trade.quantity,
         price: Some(trade.price),
         currency: trade.currency,
+        rate: trade.fx_rate.filter(|_| trade.currency != Currency::Eur),
         gross: trade.quantity.checked_mul(trade.price),
         fees: trade.fees_eur,
         net: trade.net_eur,
@@ -194,9 +204,11 @@ fn price_cell(entry: &Entry) -> Cell {
         |p| format::unit_price(symbol(entry.currency), p, 4),
     );
     if entry.kind == Kind::Opening {
-        Cell::new(text).note("gemiddeld")
-    } else {
-        Cell::new(text)
+        return Cell::new(text).note("gemiddeld");
+    }
+    match entry.rate {
+        Some(rate) => Cell::new(text).note(format!("koers {}", format::number(rate, 2, 4))),
+        None => Cell::new(text),
     }
 }
 
@@ -309,16 +321,38 @@ pub const DETAIL_COLUMNS: [Column; 8] = [
     text_column("Referentie", 120.0),
 ];
 
-/// The transactions of one position.
+fn split_cells(split: &Split) -> Vec<Cell> {
+    let mut cells = vec![Cell::muted(DASH); DETAIL_COLUMNS.len()];
+    cells[0] = Cell::new(format::date(split.date));
+    cells[1] = Cell::chip("splitsing", Tone::Accent);
+    cells[2] = Cell::new(ratio(split));
+    cells
+}
+
+/// The transactions of one position, and the splits between them.
 pub fn details(
+    splits: &[Split],
     entries: &[Entry],
     account_id: AccountId,
     instrument_id: InstrumentId,
 ) -> Vec<Vec<Cell>> {
-    entries
+    let own: Vec<&Entry> = entries
         .iter()
         .filter(|e| e.account_id == account_id && e.instrument_id == instrument_id)
-        .map(|e| {
+        .collect();
+    let first = own.first().map(|e| e.date);
+    let mut splits: Vec<&Split> = splits
+        .iter()
+        .filter(|s| s.instrument_id == instrument_id && first.is_some_and(|f| f < s.date))
+        .collect();
+    splits.sort_by_key(|s| s.date);
+    let mut splits = splits.into_iter().peekable();
+    let mut rows = Vec::new();
+    for e in own {
+        while let Some(split) = splits.next_if(|s| s.date <= e.date) {
+            rows.push(split_cells(split));
+        }
+        rows.push({
             vec![
                 Cell::new(format::date(e.date)),
                 kind_cell(e.kind),
@@ -329,8 +363,10 @@ pub fn details(
                 cost_cell(e),
                 reference_cell(e),
             ]
-        })
-        .collect()
+        });
+    }
+    rows.extend(splits.map(split_cells));
+    rows
 }
 
 #[cfg(test)]
@@ -362,14 +398,15 @@ mod tests {
     #[test]
     fn usd_cost_uses_the_rate_or_estimates_from_net() {
         let (portfolio, _) = fixtures::data();
+        let unit_cost = |trade: &Trade| unit_cost(&portfolio, trade);
         let mut trade = portfolio.trades[0].clone();
         trade.currency = Currency::Usd;
         trade.fx_rate = Some(dec!(1.25));
-        assert_eq!(unit_cost(&trade, None), Some((dec!(88), false)));
+        assert_eq!(unit_cost(&trade), Some((dec!(88), false)));
         trade.fx_rate = None;
         trade.net_eur = Some(dec!(400));
         trade.fees_eur = Some(dec!(5));
-        assert_eq!(unit_cost(&trade, None), Some((dec!(79), true)));
+        assert_eq!(unit_cost(&trade), Some((dec!(79), true)));
     }
 
     #[test]
@@ -414,5 +451,37 @@ mod tests {
             table(&entries, &filter, sort).rows.len() + 1,
             with.rows.len()
         );
+    }
+
+    #[test]
+    fn splits_show_between_the_transactions_of_a_position() {
+        let (mut portfolio, report) = fixtures::data();
+        for date in [fixtures::day(2025, 3, 1), fixtures::day(2026, 5, 4)] {
+            portfolio.splits.push(Split {
+                instrument_id: 1,
+                date,
+                new_units: dec!(4),
+                old_units: dec!(1),
+            });
+        }
+        let entries = entries(&portfolio, &report);
+        let rows = details(&portfolio.splits, &entries, 1, 1);
+        let kinds: Vec<_> = rows.iter().map(|r| r[1].text.as_str()).collect();
+        assert_eq!(kinds, ["beginpositie", "aankoop", "splitsing", "verkoop"]);
+        assert_eq!(rows[2][2].text, "4 voor 1");
+    }
+
+    #[test]
+    fn an_old_purchase_is_worth_its_units_at_the_end_of_2025() {
+        let (mut portfolio, _) = fixtures::data();
+        portfolio.trades[0].trade_date = fixtures::day(2025, 1, 6);
+        portfolio.splits.push(Split {
+            instrument_id: 1,
+            date: fixtures::day(2025, 3, 1),
+            new_units: dec!(4),
+            old_units: dec!(1),
+        });
+        let cost = unit_cost(&portfolio, &portfolio.trades[0]);
+        assert_eq!(cost, Some((dec!(400), false)));
     }
 }

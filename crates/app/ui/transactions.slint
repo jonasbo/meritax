@@ -47,6 +47,7 @@ export global FormData {
     in-out property <string> net-summary;
     in-out property <string> fees-placeholder;
     in-out property <string> net-placeholder;
+    in-out property <string> rate-placeholder;
     in-out property <string> error;
     callback changed();
     callback instrument-changed();
@@ -120,7 +121,7 @@ component TradeForm inherits Card {
             }
             TextField {
                 label: "Wisselkoers (USD per EUR)";
-                placeholder: FormData.currency == 1 ? "bv. 1,1650" : "niet nodig";
+                placeholder: FormData.rate-placeholder;
                 enabled: FormData.currency == 1;
                 text <=> FormData.rate;
                 edited => { FormData.changed(); }

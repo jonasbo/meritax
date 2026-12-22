@@ -136,7 +136,7 @@ component ImportResult inherits Card {
             padding-top: 8px;
             spacing: 4px;
             if PortfolioData.needs-review.length > 0: Label {
-                text: "Nog na te kijken (geen wisselkoers):";
+                text: "Zonder wisselkoers in het bestand; die van de ECB wordt opgehaald:";
                 font-weight: 600;
             }
             for item in PortfolioData.needs-review: Label {

@@ -4,7 +4,8 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
 
-use meritax_core::{AccountId, Portfolio};
+use chrono::NaiveDate;
+use meritax_core::{AccountId, Currency, Portfolio};
 use slint::{ComponentHandle, Model, SharedString};
 
 use super::{Controller, convert, today};
@@ -20,6 +21,17 @@ pub(super) struct Import {
     mapping: Mapping,
     decisions: Decisions,
     review: Review,
+}
+
+impl Import {
+    /// The days of dollar rows without a rate that are switched on.
+    pub(super) fn rate_days(&self) -> impl Iterator<Item = NaiveDate> {
+        self.review
+            .trades
+            .iter()
+            .filter(|t| t.currency == Currency::Usd && t.fx_rate.is_none())
+            .map(|t| t.trade_date)
+    }
 }
 
 /// The two choices about the whole file come after the columns.
@@ -162,13 +174,14 @@ impl Controller {
         self.show_bank(&ui);
         view.set_open(true);
         view.set_opened(view.get_opened() + 1);
+        self.fetch_missing_rates();
     }
 
     /// Reads the file's rows again and shows what an import would do.
     pub(super) fn show_bank(&self, ui: &MainWindow) {
         let mut state = self.state();
         let state = &mut *state;
-        let portfolio = &state.data.portfolio;
+        let (portfolio, store) = (&state.data.portfolio, &state.store);
         let Some(import) = &mut state.import else {
             return;
         };
@@ -177,6 +190,7 @@ impl Controller {
             &import.mapping,
             &import.decisions,
             portfolio,
+            &|date| store.fx_rate(Currency::Usd, date).ok().flatten(),
             today(),
         );
         let review = &import.review;
@@ -248,6 +262,7 @@ impl Controller {
             change(import, &state.data.portfolio);
         }
         self.show_bank(&ui);
+        self.fetch_missing_rates();
     }
 
     fn bank_account_chosen(&self) {

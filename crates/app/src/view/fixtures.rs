@@ -78,6 +78,7 @@ pub fn data() -> (Portfolio, Report) {
             quantity: dec!(10),
             average_price_eur: Some(dec!(90)),
         }],
+        splits: Vec::new(),
         tax_years: vec![TaxYear {
             year: 2026,
             rate: dec!(0.10),

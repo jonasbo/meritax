@@ -284,3 +284,19 @@ fn engine_messages_come_out_in_dutch() {
     let message = dutch(store.add_trade(&huge).map(drop), &store);
     assert!(message.starts_with("Aantal"), "{message}");
 }
+
+#[test]
+fn a_split_needs_a_past_date_and_two_different_amounts() {
+    let today = NaiveDate::from_ymd_opt(2026, 7, 1).unwrap();
+    let read = |day: &str, new: &str, old: &str| split(Some(1), day, new, old, today);
+    let good = read("01/06/2026", "4", "1").unwrap();
+    assert_eq!((good.new_units, good.old_units), (dec!(4), dec!(1)));
+    assert!(split(None, "01/06/2026", "4", "1", today).is_err());
+    assert!(
+        read("02/07/2026", "4", "1")
+            .unwrap_err()
+            .contains("toekomst")
+    );
+    assert!(read("01/06/2026", "2", "2").is_err());
+    assert!(read("01/06/2026", "0", "1").is_err());
+}

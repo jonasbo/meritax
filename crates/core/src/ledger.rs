@@ -2,14 +2,15 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Days, NaiveDate};
 use rust_decimal::Decimal;
 
-use crate::engine::EngineError;
+use crate::engine::{EngineError, invalid};
+use crate::splits::end_of_2025;
 use crate::valuation::{Valuation, value};
 use crate::{
     AccountId, CostBasis, Instrument, InstrumentId, LotMatch, OpeningPosition, Portfolio,
-    PositionCost, SaleResult, Side, Trade,
+    PositionCost, SaleResult, Side, Split, SplitFactor, Trade,
 };
 
 pub(crate) const FIRST_TAX_YEAR: i32 = 2026;
@@ -20,6 +21,7 @@ const LAST_AVERAGE_YEAR: i32 = 2030;
 struct History<'a> {
     openings: Vec<&'a OpeningPosition>,
     trades: Vec<&'a Trade>,
+    splits: Vec<&'a Split>,
 }
 
 /// Units acquired together, of which `remaining` are still held.
@@ -64,33 +66,76 @@ impl Lot {
     }
 
     /// Cost for the tax: the 2025 close for old units, else what was paid.
-    fn tax_cost(&self, quantity: Decimal, instrument: &Instrument) -> Option<Decimal> {
+    /// `quantity` is in the units of day `at`, or of today without one.
+    fn tax_cost(&self, quantity: Decimal, fund: &Fund, at: Option<NaiveDate>) -> Option<Decimal> {
         if self.before_tax() {
-            let close = instrument.close_2025.as_ref()?;
-            Some(quantity * close.price_eur)
+            let close = fund.instrument.close_2025.as_ref()?;
+            let splits = fund.factor(close.date, at);
+            Some(splits.price(quantity * close.price_eur))
         } else {
             self.purchase_cost(quantity)
         }
     }
 }
 
-/// Average purchase price per unit over everything bought before 2026.
+/// An instrument with the splits of its portfolio.
+struct Fund<'a> {
+    portfolio: &'a Portfolio,
+    instrument: &'a Instrument,
+}
+
+impl Fund<'_> {
+    fn factor(&self, after: NaiveDate, until: Option<NaiveDate>) -> SplitFactor {
+        self.portfolio
+            .split_factor(self.instrument.id, after, until)
+    }
+
+    /// `quantity` in units after the splits.
+    fn units(&self, splits: SplitFactor, quantity: Decimal) -> Result<Decimal, EngineError> {
+        splits.units(quantity).ok_or_else(|| {
+            invalid(format!(
+                "a split leaves an impossible quantity of {}",
+                self.instrument.isin
+            ))
+        })
+    }
+
+    fn split(&self, lots: &mut VecDeque<Lot>, split: &Split) -> Result<(), EngineError> {
+        let factor = self.factor(split.date - Days::new(1), Some(split.date));
+        for lot in lots {
+            // opening positions are what was held at the end of 2025
+            if lot.acquired.is_some() || split.date > end_of_2025() {
+                lot.remaining = self.units(factor, lot.remaining)?;
+                lot.bought = self.units(factor, lot.bought)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Average purchase price over everything bought before 2026, per unit of the end of 2025.
 struct Average {
     price: Decimal,
     estimated: bool,
 }
 
-fn historical_average(lots: &[Lot]) -> Option<Average> {
+fn historical_average(lots: &[Lot], fund: &Fund) -> Result<Option<Average>, EngineError> {
     let mut value = Decimal::ZERO;
     let mut quantity = Decimal::ZERO;
     let mut estimated = false;
     for lot in lots.iter().filter(|l| l.before_tax()) {
-        value += lot.value?;
-        quantity += lot.bought;
+        let Some(paid) = lot.value else {
+            return Ok(None);
+        };
+        value += paid;
+        quantity += match lot.acquired {
+            Some(date) => fund.units(fund.factor(date, Some(end_of_2025())), lot.bought)?,
+            None => lot.bought,
+        };
         estimated |= lot.estimated;
     }
-    let price = value.checked_div(quantity)?;
-    Some(Average { price, estimated })
+    let price = value.checked_div(quantity);
+    Ok(price.map(|price| Average { price, estimated }))
 }
 
 fn pro_rata(amount: Decimal, part: Decimal, whole: Decimal) -> Decimal {
@@ -113,8 +158,12 @@ pub(crate) fn run(
         let Some(instrument) = instruments.get(&instrument_id) else {
             continue;
         };
-        let lots = replay(history, instrument, &mut sales)?;
-        positions.extend(position(account_id, instrument, &lots));
+        let fund = Fund {
+            portfolio,
+            instrument,
+        };
+        let lots = replay(history, &fund, &mut sales)?;
+        positions.extend(position(account_id, &fund, &lots));
     }
     sales.sort_by_key(|s| (s.date, s.trade_id));
     Ok((positions, sales))
@@ -130,7 +179,13 @@ fn histories(portfolio: &Portfolio) -> BTreeMap<(AccountId, InstrumentId), Histo
         let key = (trade.account_id, trade.instrument_id);
         histories.entry(key).or_default().trades.push(trade);
     }
-    for history in histories.values_mut() {
+    for ((_, instrument_id), history) in &mut histories {
+        history.splits = portfolio
+            .splits
+            .iter()
+            .filter(|s| s.instrument_id == *instrument_id)
+            .collect();
+        history.splits.sort_by_key(|s| s.date);
         history.openings.sort_by_key(|o| o.id);
         history
             .trades
@@ -142,7 +197,7 @@ fn histories(portfolio: &Portfolio) -> BTreeMap<(AccountId, InstrumentId), Histo
 /// Plays one history, adding its taxable sales, and returns the units still held.
 fn replay(
     history: History<'_>,
-    instrument: &Instrument,
+    fund: &Fund<'_>,
     sales: &mut Vec<SaleResult>,
 ) -> Result<VecDeque<Lot>, EngineError> {
     let mut all: Vec<Lot> = history
@@ -154,19 +209,26 @@ fn replay(
     for trade in history.trades.iter().filter(|t| t.side == Side::Buy) {
         all.push(Lot::from_buy(trade, value(trade)?));
     }
-    let average = historical_average(&all);
+    let average = historical_average(&all, fund)?;
 
     let mut coming = all.into_iter();
     let mut held: VecDeque<Lot> = coming.by_ref().take(history.openings.len()).collect();
+    let mut splits = history.splits.into_iter().peekable();
     for trade in history.trades {
+        while let Some(split) = splits.next_if(|s| s.date <= trade.trade_date) {
+            fund.split(&mut held, split)?;
+        }
         if trade.side == Side::Buy {
             held.extend(coming.next());
             continue;
         }
         let consumed = consume(&mut held, trade)?;
         if trade.trade_date.year() >= FIRST_TAX_YEAR {
-            sales.push(sale_result(trade, instrument, &consumed, average.as_ref())?);
+            sales.push(sale_result(trade, fund, &consumed, average.as_ref())?);
         }
+    }
+    for split in splits {
+        fund.split(&mut held, split)?;
     }
     Ok(held)
 }
@@ -190,12 +252,19 @@ fn consume(held: &mut VecDeque<Lot>, sale: &Trade) -> Result<Vec<(Lot, Decimal)>
 
 fn sale_result(
     trade: &Trade,
-    instrument: &Instrument,
+    fund: &Fund,
     consumed: &[(Lot, Decimal)],
     average: Option<&Average>,
 ) -> Result<SaleResult, EngineError> {
     let proceeds = value(trade)?;
-    let average = average.filter(|_| trade.trade_date.year() <= LAST_AVERAGE_YEAR);
+    let average = average
+        .filter(|_| trade.trade_date.year() <= LAST_AVERAGE_YEAR)
+        .map(|a| Average {
+            price: fund
+                .factor(end_of_2025(), Some(trade.trade_date))
+                .price(a.price),
+            estimated: a.estimated,
+        });
     let mut estimated = proceeds.estimated;
     let mut unallocated = proceeds.eur;
     let mut matches = Vec::with_capacity(consumed.len());
@@ -207,10 +276,17 @@ fn sale_result(
             pro_rata(proceeds.eur, *quantity, trade.quantity)
         };
         unallocated -= share;
-        let matched = lot_match(lot, *quantity, share, instrument, average)?;
+        let matched = lot_match(
+            lot,
+            *quantity,
+            share,
+            fund,
+            trade.trade_date,
+            average.as_ref(),
+        )?;
         estimated |= lot.estimated
             || (matched.basis == CostBasis::HistoricalAverage
-                && average.is_some_and(|a| a.estimated));
+                && average.as_ref().is_some_and(|a| a.estimated));
         matches.push(matched);
     }
     let gain = matches.iter().map(|m| m.gain_eur).sum();
@@ -222,7 +298,7 @@ fn sale_result(
         quantity: trade.quantity,
         proceeds_eur: proceeds.eur,
         matches,
-        gain_eur: (!instrument.holds_bonds).then_some(gain),
+        gain_eur: (!fund.instrument.holds_bonds).then_some(gain),
         tax_withheld_eur: trade.tax_withheld_eur.unwrap_or_default(),
         estimated,
     })
@@ -232,13 +308,14 @@ fn lot_match(
     lot: &Lot,
     quantity: Decimal,
     proceeds: Decimal,
-    instrument: &Instrument,
+    fund: &Fund,
+    date: NaiveDate,
     average: Option<&Average>,
 ) -> Result<LotMatch, EngineError> {
     // Only old units without a 2025 close have no tax cost.
     let cost = lot
-        .tax_cost(quantity, instrument)
-        .ok_or_else(|| EngineError::MissingClose2025(instrument.isin.clone()))?;
+        .tax_cost(quantity, fund, Some(date))
+        .ok_or_else(|| EngineError::MissingClose2025(fund.instrument.isin.clone()))?;
     let mut matched = LotMatch {
         acquired: lot.acquired,
         quantity,
@@ -263,21 +340,17 @@ fn lot_match(
     Ok(matched)
 }
 
-fn position(
-    account_id: AccountId,
-    instrument: &Instrument,
-    lots: &VecDeque<Lot>,
-) -> Option<PositionCost> {
+fn position(account_id: AccountId, fund: &Fund, lots: &VecDeque<Lot>) -> Option<PositionCost> {
     if lots.is_empty() {
         return None;
     }
     Some(PositionCost {
         account_id,
-        instrument_id: instrument.id,
+        instrument_id: fund.instrument.id,
         quantity: lots.iter().map(|l| l.remaining).sum(),
         tax_cost_eur: lots
             .iter()
-            .map(|l| l.tax_cost(l.remaining, instrument))
+            .map(|l| l.tax_cost(l.remaining, fund, None))
             .sum(),
         purchase_cost_eur: lots.iter().map(|l| l.purchase_cost(l.remaining)).sum(),
         estimated: lots.iter().any(|l| l.estimated),

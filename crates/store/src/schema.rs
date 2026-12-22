@@ -5,7 +5,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::{Result, StoreError};
 
 /// Entry `n` upgrades version `n` to `n + 1`. Never edit a released entry.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5];
 
 const V1: &str = "
 CREATE TABLE person (
@@ -124,6 +124,20 @@ CREATE TABLE mix_skip (
 CREATE TABLE setting (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+) STRICT;
+";
+
+/// Share splits. One that is not `applied` leaves the recorded units as they are.
+const V5: &str = "
+CREATE TABLE share_split (
+    id INTEGER PRIMARY KEY,
+    instrument_id INTEGER NOT NULL REFERENCES instrument(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    new_units TEXT NOT NULL,
+    old_units TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('yahoo', 'manual')),
+    applied INTEGER NOT NULL CHECK (applied IN (0, 1)),
+    UNIQUE (instrument_id, date)
 ) STRICT;
 ";
 

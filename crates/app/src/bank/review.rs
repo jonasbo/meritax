@@ -91,8 +91,12 @@ pub struct Review {
     pub problem: Option<String>,
 }
 
+/// The official rate in USD per EUR of a day, if it is known.
+pub type Rates<'a> = &'a dyn Fn(NaiveDate) -> Option<Decimal>;
+
 /// How the whole file writes its values.
 struct Reader<'a> {
+    rates: Rates<'a>,
     mapping: &'a Mapping,
     decimal: Option<char>,
     dates: Option<DateOrder>,
@@ -139,7 +143,7 @@ enum Outcome {
 }
 
 impl<'a> Reader<'a> {
-    fn new(sheet: &Sheet, mapping: &'a Mapping, today: NaiveDate) -> Self {
+    fn new(sheet: &Sheet, mapping: &'a Mapping, rates: Rates<'a>, today: NaiveDate) -> Self {
         let columns = |parts: &[Part]| -> Vec<usize> {
             parts.iter().filter_map(|p| mapping.column(*p)).collect()
         };
@@ -171,6 +175,7 @@ impl<'a> Reader<'a> {
             Signs::None
         };
         Reader {
+            rates,
             mapping,
             decimal,
             dates,
@@ -316,7 +321,10 @@ impl<'a> Reader<'a> {
             if net == Some(cents(gross)) {
                 doubts.push("het nettobedrag lijkt in USD te staan".into());
             } else {
-                remarks.push("zonder wisselkoers".into());
+                remarks.push(match (self.rates)(trade_date) {
+                    Some(rate) => format!("wisselkoers van de ECB: {}", format::plain(rate)),
+                    None => "zonder wisselkoers".into(),
+                });
             }
         }
         if trade_date > self.today {
@@ -524,6 +532,7 @@ pub fn review(
     mapping: &Mapping,
     decisions: &Decisions,
     portfolio: &Portfolio,
+    rates: Rates,
     today: NaiveDate,
 ) -> Review {
     if let Some(problem) = missing(mapping, decisions.account) {
@@ -533,7 +542,7 @@ pub fn review(
         };
     }
     let account_id = decisions.account.unwrap_or_default();
-    let reader = Reader::new(sheet, mapping, today);
+    let reader = Reader::new(sheet, mapping, rates, today);
     let mut other: Vec<(String, usize)> = Vec::new();
     let mut reads = Vec::new();
     let mut unknown: BTreeMap<String, Unknown> = BTreeMap::new();
@@ -648,7 +657,7 @@ pub fn review(
         .filter(|i| trades.iter().any(|t| t.instrument_id == i.id))
         .collect();
     instruments.sort_by_key(|i| -i.id);
-    let problem = rehearse(portfolio, &instruments, &trades);
+    let problem = rehearse(portfolio, &instruments, &trades, rates);
     Review {
         rows,
         unknown: unknown.into_values().collect(),
@@ -660,7 +669,12 @@ pub fn review(
 }
 
 /// Runs the tax engine as if the import had happened, and returns its objection.
-fn rehearse(portfolio: &Portfolio, instruments: &[Instrument], trades: &[Trade]) -> Option<String> {
+fn rehearse(
+    portfolio: &Portfolio,
+    instruments: &[Instrument],
+    trades: &[Trade],
+    rates: Rates,
+) -> Option<String> {
     if trades.is_empty() {
         return None;
     }
@@ -668,9 +682,15 @@ fn rehearse(portfolio: &Portfolio, instruments: &[Instrument], trades: &[Trade])
     after.instruments.extend_from_slice(instruments);
     let last = after.trades.iter().map(|t| t.id).max().unwrap_or(0);
     let numbered = trades.iter().zip(last + 1..);
-    after
-        .trades
-        .extend(numbered.map(|(t, id)| Trade { id, ..t.clone() }));
+    after.trades.extend(numbered.map(|(t, id)| {
+        // like the store, which looks the official rate up for a trade without one
+        let official = || (t.currency == Currency::Usd).then(|| rates(t.trade_date));
+        Trade {
+            id,
+            fx_rate: t.fx_rate.or_else(|| official().flatten()),
+            ..t.clone()
+        }
+    }));
     let years = after.trades.iter().map(|t| t.trade_date.year());
     let until = years.fold(2026, i32::max);
     calculate(&after, until)

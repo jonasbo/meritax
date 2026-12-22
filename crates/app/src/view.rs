@@ -9,6 +9,7 @@ pub mod outlook;
 pub mod plan;
 pub mod portfolio;
 pub mod simulate;
+pub mod splits;
 pub mod tax;
 pub mod transactions;
 

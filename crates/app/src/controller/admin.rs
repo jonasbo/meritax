@@ -10,10 +10,10 @@ use slint::{ComponentHandle, Model, SharedString};
 
 use super::{Controller, convert, today};
 use crate::admin::{self, AccountInput, EtfInput, YearInput, percent_field};
-use crate::view::{self, admin as lists, instrument_name, mix};
+use crate::view::{self, admin as lists, instrument_name, mix, splits};
 use crate::{
     AccountForm, AdminData, AppData, EtfForm, MainWindow, PersonForm, PriceForm, SplitField,
-    StartData, YearForm, errors, format,
+    SplitForm, StartData, YearForm, errors, format,
 };
 
 /// The screen's number in the top bar.
@@ -25,6 +25,7 @@ pub(super) struct Editing {
     person: Option<PersonId>,
     account: Option<AccountId>,
     instrument: Option<InstrumentId>,
+    split: Option<i64>,
 }
 
 /// The item of a choice list whose first entry means none.
@@ -67,6 +68,11 @@ impl Controller {
         ));
         view.set_years(table(lists::year_table(&data.portfolio), view.get_years()));
 
+        view.set_splits(table(
+            splits::table(&data.portfolio, &data.splits),
+            view.get_splits(),
+        ));
+
         let people = || data.portfolio.persons.iter().map(|p| p.name.clone());
         let account = ui.global::<AccountForm>();
         let first = choices("Kies…", people());
@@ -88,6 +94,10 @@ impl Controller {
         );
         if changed(&price.get_choices(), &etfs) {
             let etf = price.get_etf();
+            let split = ui.global::<SplitForm>();
+            let chosen = split.get_etf();
+            split.set_choices(convert::strings(etfs.clone()));
+            split.set_etf(chosen);
             price.set_choices(convert::strings(etfs));
             price.set_etf(etf);
         }
@@ -397,6 +407,76 @@ impl Controller {
         }
     }
 
+    pub(super) fn open_split(&self, id: Option<i64>) {
+        let Some(ui) = self.window() else { return };
+        let form = ui.global::<SplitForm>();
+        let mut state = self.state();
+        let old = state.data.splits.iter().find(|s| Some(s.id) == id).cloned();
+        let (title, save) = match &old {
+            Some(_) => ("Splitsing bewerken", "Opslaan"),
+            None => ("Nieuwe splitsing", "Toevoegen"),
+        };
+        state.forms.split = old.as_ref().map(|s| s.id);
+        form.set_title(title.into());
+        form.set_save_label(save.into());
+        form.set_editing(old.is_some());
+        form.set_reported(old.as_ref().is_some_and(|s| s.source != admin::MANUAL));
+        form.set_applied(old.as_ref().is_none_or(|s| s.applied));
+        let split = old.as_ref().map(|s| &s.split);
+        form.set_etf(choice_of(
+            state.data.portfolio.instruments.iter().map(|i| i.id),
+            split.map(|s| s.instrument_id),
+        ));
+        let text = |value: Option<String>| SharedString::from(value.unwrap_or_default());
+        form.set_date(text(split.map(|s| format::date(s.date))));
+        form.set_new_units(text(split.map(|s| format::plain(s.new_units))));
+        form.set_old_units(text(Some(
+            split.map_or_else(|| "1".into(), |s| format::plain(s.old_units)),
+        )));
+        form.set_error("".into());
+        form.set_open(true);
+    }
+
+    pub(super) fn save_split(&self) {
+        let Some(ui) = self.window() else { return };
+        let form = ui.global::<SplitForm>();
+        let (id, split) = {
+            let state = self.state();
+            let instruments = &state.data.portfolio.instruments;
+            let split = admin::split(
+                chosen(instruments, form.get_etf()).map(|i| i.id),
+                &form.get_date(),
+                &form.get_new_units(),
+                &form.get_old_units(),
+                today(),
+            );
+            (state.forms.split, split)
+        };
+        let applied = form.get_applied();
+        let result = split.and_then(|split| {
+            self.store_change(|store| match id {
+                Some(id) => store.update_split(id, &split, applied),
+                None => store.add_split(&split),
+            })
+        });
+        match result {
+            Ok(()) => form.set_open(false),
+            Err(message) => form.set_error(message.into()),
+        }
+    }
+
+    pub(super) fn remove_split(&self) {
+        let Some(ui) = self.window() else { return };
+        let form = ui.global::<SplitForm>();
+        let Some(id) = self.state().forms.split else {
+            return;
+        };
+        match self.store_change(|store| store.delete_split(id)) {
+            Ok(()) => form.set_open(false),
+            Err(message) => form.set_error(message.into()),
+        }
+    }
+
     /// A new year starts from the amounts of the latest one.
     pub(super) fn open_year(&self, year: Option<i32>) {
         let Some(ui) = self.window() else { return };
@@ -522,6 +602,13 @@ impl Controller {
         bind!(EtfForm, on_cancel, |c| c
             .close(|ui| ui.global::<EtfForm>().set_open(false)));
         bind!(PriceForm, on_save, |c| c.save_price());
+        bind!(AdminData, on_add_split, |c| c.open_split(None));
+        bind!(AdminData, on_edit_split, |c, id| c
+            .open_split(Some(id.into())));
+        bind!(SplitForm, on_save, |c| c.save_split());
+        bind!(SplitForm, on_remove, |c| c.remove_split());
+        bind!(SplitForm, on_cancel, |c| c
+            .close(|ui| ui.global::<SplitForm>().set_open(false)));
         bind!(YearForm, on_save, |c| c.save_year());
         bind!(YearForm, on_cancel, |c| c
             .close(|ui| ui.global::<YearForm>().set_open(false)));

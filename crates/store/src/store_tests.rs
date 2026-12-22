@@ -708,3 +708,155 @@ fn an_unchanged_region_keeps_its_countries() {
     ];
     assert_eq!(store.allocations().unwrap(), expected);
 }
+
+fn split(instrument_id: InstrumentId, date: NaiveDate, new_units: Decimal) -> Split {
+    Split {
+        instrument_id,
+        date,
+        new_units,
+        old_units: Decimal::ONE,
+    }
+}
+
+#[test]
+fn a_reported_split_applies_once_and_adjusts_old_quotes() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, id) = seed(&mut store);
+    store.add_trade(&buy(account, id, dec!(10))).unwrap();
+    let at = |d: NaiveDate| d.and_hms_opt(15, 0, 0).unwrap().and_utc();
+    let quote = |date, price_eur| Quote {
+        instrument_id: id,
+        price_eur,
+        at: at(date),
+        source: "yahoo".into(),
+    };
+    let close = |date, price_eur| Close {
+        instrument_id: id,
+        date,
+        price_eur,
+    };
+    store
+        .save_quotes(&[quote(day(2026, 1, 9), dec!(120))])
+        .unwrap();
+    // a day that the refresh no longer has
+    store
+        .save_closes(&[close(day(2026, 1, 7), dec!(110))])
+        .unwrap();
+
+    let refresh = PriceRefresh {
+        splits: vec![split(id, day(2026, 3, 2), dec!(4))],
+        closes: vec![close(day(2026, 1, 8), dec!(29))],
+        ..PriceRefresh::default()
+    };
+    let news = store.save_refresh(&refresh).unwrap();
+    assert_eq!(news.len(), 1);
+    assert!(news[0].applied);
+    assert_eq!(store.portfolio().unwrap().splits, refresh.splits);
+    assert_eq!(store.quotes().unwrap()[0].price_eur, dec!(30));
+    let expected = [(day(2026, 1, 8), dec!(29)), (day(2026, 1, 9), dec!(30))];
+    assert_eq!(store.prices().unwrap()[&id], expected.into());
+
+    // turned off, it stays off, and prices stay adjusted
+    let stored = store.splits().unwrap().remove(0);
+    store.update_split(stored.id, &stored.split, false).unwrap();
+    assert!(store.save_refresh(&refresh).unwrap().is_empty());
+    assert!(store.portfolio().unwrap().splits.is_empty());
+    assert_eq!(store.prices().unwrap()[&id], expected.into());
+}
+
+#[test]
+fn a_split_that_the_sales_contradict_is_not_applied() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, id) = seed(&mut store);
+    store.add_trade(&buy(account, id, dec!(10))).unwrap();
+    store.add_trade(&sell(account, id, dec!(9))).unwrap();
+    let mut reverse = split(id, day(2026, 1, 20), dec!(1));
+    reverse.old_units = dec!(5);
+    let refresh = PriceRefresh {
+        splits: vec![reverse.clone()],
+        ..PriceRefresh::default()
+    };
+    let news = store.save_refresh(&refresh).unwrap();
+    assert!(!news[0].applied);
+    assert!(store.portfolio().unwrap().splits.is_empty());
+    assert!(matches!(
+        store.update_split(news[0].id, &reverse, true),
+        Err(StoreError::Engine(EngineError::Oversold(_)))
+    ));
+}
+
+#[test]
+fn yahoo_takes_over_a_split_typed_a_few_days_off() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, id) = seed(&mut store);
+    store.add_trade(&buy(account, id, dec!(10))).unwrap();
+    let typed = split(id, day(2026, 3, 4), dec!(4));
+    store.add_split(&typed).unwrap();
+    assert!(matches!(
+        store.add_split(&typed),
+        Err(StoreError::DuplicateSplit(_))
+    ));
+    // Yahoo did not adjust its closes for a split it does not report
+    let close = Close {
+        instrument_id: id,
+        date: day(2026, 1, 8),
+        price_eur: dec!(116),
+    };
+    store.save_closes(std::slice::from_ref(&close)).unwrap();
+    assert_eq!(store.prices().unwrap()[&id][&close.date], dec!(29));
+
+    let refresh = PriceRefresh {
+        splits: vec![split(id, day(2026, 3, 2), dec!(4))],
+        ..PriceRefresh::default()
+    };
+    assert!(store.save_refresh(&refresh).unwrap().is_empty());
+    let splits = store.splits().unwrap();
+    assert_eq!(splits.len(), 1);
+    assert_eq!(splits[0].split, refresh.splits[0]);
+    assert_eq!(splits[0].source, "yahoo");
+    store.delete_split(splits[0].id).unwrap();
+    assert!(store.splits().unwrap().is_empty());
+}
+
+#[test]
+fn official_rates_cover_holidays_and_replace_other_ones() {
+    let mut store = Store::open_in_memory().unwrap();
+    let (account, id) = seed(&mut store);
+    let trade = Trade {
+        currency: Currency::Usd,
+        // Easter Monday: New York trades, the ECB has no rate
+        trade_date: day(2026, 4, 6),
+        ..buy(account, id, dec!(1))
+    };
+    store.add_trade(&trade).unwrap();
+    let date = trade.trade_date;
+    let usd = Currency::Usd;
+    assert_eq!(store.rate_days(date).unwrap(), [date]);
+    assert!(store.rate_days(day(2026, 4, 5)).unwrap().is_empty());
+    assert!(store.needs_rate(usd, date).unwrap());
+
+    store.save_fx_rate(usd, date, dec!(1.5), "yahoo").unwrap();
+    assert_eq!(store.fx_rate(usd, date).unwrap(), Some(dec!(1.5)));
+    assert!(store.needs_rate(usd, date).unwrap());
+
+    let rates = |days: &[(NaiveDate, Decimal)]| PriceRefresh {
+        rates: days.iter().copied().collect(),
+        ..PriceRefresh::default()
+    };
+    store
+        .save_refresh(&rates(&[(day(2026, 4, 2), dec!(1.08))]))
+        .unwrap();
+    assert_eq!(
+        store.portfolio().unwrap().trades[0].fx_rate,
+        Some(dec!(1.08))
+    );
+    // without a later rate, the one of the day itself may still come
+    assert!(store.needs_rate(usd, date).unwrap());
+    store
+        .save_refresh(&rates(&[(day(2026, 4, 7), dec!(1.09))]))
+        .unwrap();
+    assert!(!store.needs_rate(usd, date).unwrap());
+    assert_eq!(store.fx_rate(usd, date).unwrap(), Some(dec!(1.08)));
+    // too far from any rate
+    assert_eq!(store.fx_rate(usd, day(2026, 4, 20)).unwrap(), None);
+}
