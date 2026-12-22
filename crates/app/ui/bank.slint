@@ -95,7 +95,7 @@ export component BankImport inherits Card {
     if BankData.securities.length > 0: Rule { }
     if BankData.securities.length > 0: Section {
         title: "Niet in je portefeuille";
-        note: "Voeg enkel aandelen-ETF's toe; voor andere effecten klopt de berekening niet.";
+        note: "Voeg enkel ETF's toe. Voor obligatiefondsen en losse effecten klopt de berekening niet.";
         for security[i] in BankData.securities: HorizontalLayout {
             spacing: 12px;
             Label { text: security.label; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
