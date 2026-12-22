@@ -15,6 +15,9 @@ export global AdminData {
     callback edit-account(int);
     callback add-etf();
     callback edit-etf(int);
+    in-out property <TableData> splits;
+    callback add-split();
+    callback edit-split(int);
     callback add-year();
     // the id of a year row is the year
     callback edit-year(int);
@@ -77,6 +80,27 @@ export global PriceForm {
     in-out property <string> error;
     in-out property <string> status;
     callback save();
+}
+
+// Every old-units became new-units on this date.
+export global SplitForm {
+    in-out property <bool> open;
+    in-out property <bool> editing;
+    // reported by Yahoo, so only the choice to apply it can change
+    in-out property <bool> reported;
+    in-out property <string> title;
+    in-out property <string> save-label;
+    // index 0 is "kies"
+    in-out property <[string]> choices;
+    in-out property <int> etf;
+    in-out property <string> date;
+    in-out property <string> new-units;
+    in-out property <string> old-units;
+    in-out property <bool> applied: true;
+    in-out property <string> error;
+    callback save();
+    callback remove();
+    callback cancel();
 }
 
 export global YearForm {
@@ -444,6 +468,84 @@ component PriceCard inherits Card {
     }
 }
 
+component SplitEditor inherits FormBox {
+    title: SplitForm.title;
+    if !SplitForm.reported: HorizontalLayout {
+        spacing: 12px;
+        ChoiceField {
+            label: "ETF";
+            horizontal-stretch: 3;
+            model: SplitForm.choices;
+            index <=> SplitForm.etf;
+        }
+        TextField {
+            label: "Eerste dag met nieuwe stuks";
+            placeholder: "dd/mm/jjjj";
+            text <=> SplitForm.date;
+            accepted => { SplitForm.save(); }
+        }
+        TextField {
+            label: "Nieuwe stuks";
+            placeholder: "bv. 4";
+            text <=> SplitForm.new-units;
+            accepted => { SplitForm.save(); }
+        }
+        TextField {
+            label: "voor zoveel oude";
+            text <=> SplitForm.old-units;
+            accepted => { SplitForm.save(); }
+        }
+    }
+    if SplitForm.reported: Label {
+        text: SplitForm.choices[SplitForm.etf] + ": " + SplitForm.new-units + " voor " + SplitForm.old-units + " op " + SplitForm.date + ", gemeld door Yahoo.";
+        wrap: word-wrap;
+    }
+    if SplitForm.editing: CheckBox {
+        text: "toepassen op mijn aantallen";
+        checked <=> SplitForm.applied;
+    }
+    Muted {
+        text: SplitForm.editing
+            ? "Zet dit uit als je de transacties van vóór de splitsing al in nieuwe stuks hebt ingevoerd."
+            : "Vul transacties en de slotkoers van 2025 in zoals ze toen waren; de app rekent ze om.";
+        wrap: word-wrap;
+    }
+    if SplitForm.error != "": ErrorText { text: SplitForm.error; }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        FormButtons {
+            save-label: SplitForm.save-label;
+            save => { SplitForm.save(); }
+            cancel => { SplitForm.cancel(); }
+        }
+        if SplitForm.editing && !SplitForm.reported: Button {
+            text: "Verwijderen";
+            clicked => { SplitForm.remove(); }
+        }
+    }
+}
+
+component SplitCard inherits Card {
+    title: "Splitsingen";
+    note: "\"Koersen bijwerken\" vindt ze meestal zelf";
+    ListHeader {
+        title: "Aandelensplitsingen per ETF";
+        add-text: "+ Splitsing";
+        can-add: !SplitForm.open;
+        add => { AdminData.add-split(); }
+    }
+    if SplitForm.open: SplitEditor { }
+    Table {
+        data: AdminData.splits;
+        actions: true;
+        removable: false;
+        what: "splitsing van ";
+        empty-text: "Geen splitsingen.";
+        edit(id) => { AdminData.edit-split(id); }
+    }
+}
+
 component YearsCard inherits Card {
     title: "Belastingjaren";
     note: "een jaar zonder eigen bedragen neemt die van het jaar ervoor over";
@@ -484,10 +586,12 @@ export component AdminScreen inherits Page {
             alignment: start;
             EtfCard { }
             PriceCard { }
+            SplitCard { }
         }
     }
     if !root.wide: PeopleCard { }
     if !root.wide: EtfCard { }
     if !root.wide: PriceCard { }
+    if !root.wide: SplitCard { }
     if !root.wide: YearsCard { }
 }

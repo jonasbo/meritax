@@ -4,6 +4,7 @@ mod import;
 mod num;
 mod old_file;
 mod prices;
+mod rates;
 mod schema;
 mod sql;
 mod store;
@@ -30,6 +31,8 @@ pub enum StoreError {
     Blank,
     #[error("there is already an ETF with ISIN {0}")]
     DuplicateIsin(String),
+    #[error("there already is a split of this ETF on {0}")]
+    DuplicateSplit(chrono::NaiveDate),
     #[error("there is no {0} {1}")]
     NotFound(&'static str, i64),
     #[error("tax parameters start in 2026, not {0}")]

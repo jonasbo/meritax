@@ -5,6 +5,7 @@ pub mod charts;
 pub mod import;
 pub mod portfolio;
 pub mod simulate;
+pub mod splits;
 pub mod tax;
 pub mod transactions;
 

@@ -5,12 +5,13 @@ use std::collections::BTreeMap;
 use chrono::{Days, NaiveDate};
 use rust_decimal::Decimal;
 
-use crate::engine::EngineError;
-use crate::ledger::FIRST_TAX_YEAR;
+use crate::engine::{EngineError, invalid};
+use crate::splits::end_of_2025;
 use crate::valuation::value;
 use crate::{InstrumentId, Portfolio, Side};
 
-/// Closing prices in EUR per instrument.
+/// Closing prices in EUR per instrument, adjusted for every later split, as is usual for past
+/// prices.
 pub type Prices = BTreeMap<InstrumentId, BTreeMap<NaiveDate, Decimal>>;
 
 /// A price this many days old still covers weekends and holidays.
@@ -53,14 +54,30 @@ pub fn growth(
     prices: &Prices,
     until: NaiveDate,
 ) -> Result<Vec<DayValue>, EngineError> {
-    let old_units = NaiveDate::from_ymd_opt(FIRST_TAX_YEAR - 1, 12, 31).unwrap_or_default();
+    let old_units = end_of_2025();
     let mut prices = prices.clone();
     for instrument in &portfolio.instruments {
         if let Some(close) = &instrument.close_2025 {
             let known = prices.entry(instrument.id).or_default();
-            known.entry(close.date).or_insert(close.price_eur);
+            known.entry(close.date).or_insert_with(|| {
+                portfolio
+                    .split_factor(instrument.id, close.date, None)
+                    .price(close.price_eur)
+            });
         }
     }
+
+    // All quantities are in today's units, like the prices.
+    let units = |instrument_id, date, quantity| {
+        portfolio
+            .split_factor(instrument_id, date, None)
+            .units(quantity)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "a split leaves an impossible quantity of ETF {instrument_id}"
+                ))
+            })
+    };
 
     // Per day: units per instrument, and money in or out.
     let mut changes: BTreeMap<NaiveDate, Vec<Change>> = BTreeMap::new();
@@ -70,13 +87,14 @@ pub fn growth(
             Side::Buy => Decimal::ONE,
             Side::Sell => -Decimal::ONE,
         };
-        if let Some(price) = valuation.eur.checked_div(trade.quantity) {
+        let quantity = units(trade.instrument_id, trade.trade_date, trade.quantity)?;
+        if let Some(price) = valuation.eur.checked_div(quantity) {
             let known = prices.entry(trade.instrument_id).or_default();
             known.entry(trade.trade_date).or_insert(price);
         }
         changes.entry(trade.trade_date).or_default().push(Change {
             instrument_id: trade.instrument_id,
-            quantity: sign * trade.quantity,
+            quantity: sign * quantity,
             flow: sign * valuation.eur,
         });
     }
@@ -87,10 +105,14 @@ pub fn growth(
         let Some((price, _)) = price_on(known, old_units) else {
             continue;
         };
+        let quantity = units(opening.instrument_id, old_units, opening.quantity)?;
         changes.entry(old_units).or_default().push(Change {
             instrument_id: opening.instrument_id,
-            quantity: opening.quantity,
-            flow: opening.quantity * opening.average_price_eur.unwrap_or(price),
+            quantity,
+            flow: match opening.average_price_eur {
+                Some(average) => opening.quantity * average,
+                None => quantity * price,
+            },
         });
     }
 

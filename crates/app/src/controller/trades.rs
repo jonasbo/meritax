@@ -157,6 +157,17 @@ impl Controller {
                 )
                 .into(),
         );
+        let official = format::parse_date(&input.trade_date)
+            .ok()
+            .and_then(|date| state.store.fx_rate(input.currency, date).ok().flatten());
+        form.set_rate_placeholder(
+            match (input.currency, official) {
+                (Currency::Eur, _) => "niet nodig".into(),
+                (Currency::Usd, Some(rate)) => format!("automatisch {}", format::plain(rate)),
+                (Currency::Usd, None) => "bv. 1,1650".into(),
+            }
+            .into(),
+        );
         form.set_net_placeholder(
             match (input.currency, amounts.net) {
                 (Currency::Eur, Some(net)) => format::eur(net),
@@ -165,6 +176,8 @@ impl Controller {
             }
             .into(),
         );
+        drop(state);
+        self.fetch_missing_rates();
     }
 
     /// Defaults the currency and account to how this ETF was traded before.
@@ -201,7 +214,11 @@ impl Controller {
         {
             let mut state = self.state();
             let (title, save, input) = match &editing {
-                Some(trade) => ("Transactie bewerken", "Opslaan", form::from_trade(trade)),
+                Some(trade) => {
+                    let official = state.store.fx_rate(trade.currency, trade.trade_date);
+                    let input = form::from_trade(trade, official.ok().flatten());
+                    ("Transactie bewerken", "Opslaan", input)
+                }
                 None => ("Nieuwe transactie", "Toevoegen", blank_input(&state)),
             };
             state.editing = editing;

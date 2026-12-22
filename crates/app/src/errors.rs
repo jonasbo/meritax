@@ -60,6 +60,15 @@ fn invalid(detail: &str, portfolio: &Portfolio) -> Option<String> {
              liggen en de bedragen mogen niet negatief of reusachtig zijn."
         ));
     }
+    if detail.starts_with("a split leaves an impossible quantity") {
+        return Some("Door deze splitsing wordt een aantal onmogelijk klein of groot.".into());
+    }
+    if detail.starts_with("impossible split ratio") {
+        return Some(
+            "Onmogelijke verhouding: typ twee aantallen van 1 tot 10.000, bijvoorbeeld 4 voor 1."
+                .into(),
+        );
+    }
     if let Some((id, problem)) = detail
         .strip_prefix("trade ")
         .and_then(|d| d.split_once(' '))
@@ -102,6 +111,10 @@ pub fn store(error: &StoreError, portfolio: &Portfolio) -> String {
         StoreError::Http(e) => format!("Fout bij de koersdienst ({e})."),
         StoreError::Blank => "Vul alle verplichte velden in.".into(),
         StoreError::DuplicateIsin(isin) => format!("Er bestaat al een ETF met ISIN {isin}."),
+        StoreError::DuplicateSplit(date) => format!(
+            "Er is al een splitsing van deze ETF op {}.",
+            format::date(*date)
+        ),
         StoreError::NotFound(..) => format!("Dit gegeven bestaat niet meer ({error})."),
         StoreError::TaxYearOutOfRange(_) => "Belastingjaren beginnen in 2026.".into(),
         StoreError::NotEmpty => "Dit kan enkel zolang de database leeg is.".into(),
@@ -114,6 +127,17 @@ pub fn store(error: &StoreError, portfolio: &Portfolio) -> String {
         ),
         StoreError::Invalid(e) => format!("Dat lukt niet ({e})."),
     }
+}
+
+/// One line for the official exchange rates that could not be fetched.
+pub fn rates(error: &PriceError) -> String {
+    let reason = match error {
+        PriceError::Download(e) => {
+            format!("niet opgehaald; kijk je internetverbinding na ({e})")
+        }
+        other => format!("geen bruikbaar antwoord ({other})"),
+    };
+    format!("Wisselkoersen (ECB): {reason}")
 }
 
 /// One line for a price that could not be fetched.

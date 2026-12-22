@@ -101,6 +101,16 @@ pub struct OpeningPosition {
     pub average_price_eur: Option<Decimal>,
 }
 
+/// A share split: every `old_units` became `new_units`, before trading started on `date`.
+/// A reverse split has fewer new units than old ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Split {
+    pub instrument_id: InstrumentId,
+    pub date: NaiveDate,
+    pub new_units: Decimal,
+    pub old_units: Decimal,
+}
+
 /// Tax parameters per income year.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaxYear {
@@ -122,5 +132,7 @@ pub struct Portfolio {
     pub instruments: Vec<Instrument>,
     pub trades: Vec<Trade>,
     pub openings: Vec<OpeningPosition>,
+    /// Trades, opening positions and 2025 closes are in the units of their own day.
+    pub splits: Vec<Split>,
     pub tax_years: Vec<TaxYear>,
 }

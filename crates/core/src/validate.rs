@@ -1,6 +1,6 @@
 //! Input checks. The size limits keep all later `Decimal` arithmetic from overflowing.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rust_decimal::Decimal;
 
@@ -10,9 +10,11 @@ use crate::{Account, OpeningPosition, Portfolio, TaxYear, Trade};
 
 const LAST_YEAR: i32 = 9999;
 /// Largest accepted quantity, unit price or amount.
-const MAX_INPUT: Decimal = Decimal::from_parts(0xD4A5_1000, 0xE8, 0, false, 0); // 1e12
+pub(crate) const MAX_INPUT: Decimal = Decimal::from_parts(0xD4A5_1000, 0xE8, 0, false, 0); // 1e12
 /// Largest accepted value of one trade or opening position.
 pub(crate) const MAX_VALUE: Decimal = Decimal::from_parts(0xA4C6_8000, 0x0003_8D7E, 0, false, 0); // 1e15
+/// Largest accepted ratio of all splits of one instrument together.
+const MAX_SPLIT: Decimal = Decimal::from_parts(10_000, 0, 0, false, 0);
 const MIN_FX_RATE: Decimal = Decimal::from_parts(1, 0, 0, false, 6);
 
 pub(crate) fn check(portfolio: &Portfolio, until_year: i32) -> Result<(), EngineError> {
@@ -47,6 +49,7 @@ pub(crate) fn check(portfolio: &Portfolio, until_year: i32) -> Result<(), Engine
         known("instrument", &instruments, opening.instrument_id)?;
         check_opening(opening)?;
     }
+    check_splits(portfolio, &instruments)?;
     portfolio.tax_years.iter().try_for_each(check_tax_year)
 }
 
@@ -116,6 +119,31 @@ fn check_opening(opening: &OpeningPosition) -> Result<(), EngineError> {
                 "opening position {} is too large",
                 opening.id
             )));
+        }
+    }
+    Ok(())
+}
+
+fn check_splits(portfolio: &Portfolio, instruments: &BTreeSet<i64>) -> Result<(), EngineError> {
+    let mut totals = BTreeMap::new();
+    let mut days = BTreeSet::new();
+    let units = Decimal::ONE..=MAX_SPLIT;
+    for split in &portfolio.splits {
+        known("instrument", instruments, split.instrument_id)?;
+        if !days.insert((split.instrument_id, split.date)) {
+            return Err(invalid(format!("two splits on {}", split.date)));
+        }
+        let (new, old) = totals
+            .entry(split.instrument_id)
+            .or_insert((Decimal::ONE, Decimal::ONE));
+        let mut possible = units.contains(&split.new_units) && units.contains(&split.old_units);
+        if possible {
+            *new *= split.new_units;
+            *old *= split.old_units;
+            possible = units.contains(new) && units.contains(old);
+        }
+        if !possible {
+            return Err(invalid(format!("impossible split ratio on {}", split.date)));
         }
     }
     Ok(())

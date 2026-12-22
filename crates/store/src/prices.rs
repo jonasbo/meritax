@@ -1,22 +1,26 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, Utc};
-use meritax_core::{Instrument, InstrumentId};
+use meritax_core::{Instrument, InstrumentId, Split};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde::Deserialize;
 use thiserror::Error;
 
 use crate::num::Num;
-use crate::{Quote, Result};
+use crate::{Quote, rates};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PriceRefresh {
     pub quotes: Vec<Quote>,
     /// Daily closing prices since the requested date.
     pub closes: Vec<Close>,
-    /// USD per EUR, if a price needed it.
-    pub usd_per_eur: Option<Decimal>,
+    /// Splits since the requested date. `closes` are already adjusted for them.
+    pub splits: Vec<Split>,
+    /// Official rates in USD per EUR.
+    pub rates: BTreeMap<NaiveDate, Decimal>,
+    /// Why the rates could not be had.
+    pub rates_failure: Option<PriceError>,
     /// One entry per instrument that failed.
     pub failures: Vec<PriceFailure>,
 }
@@ -59,24 +63,42 @@ pub enum PriceError {
 }
 
 /// An exchange rate this many days old still covers weekends and holidays.
-const RATE_DAYS: u64 = 7;
+pub(crate) const RATE_DAYS: u64 = 7;
 
-/// Fetches the current prices and the daily closes from `since` on from Yahoo Finance. Blocking, takes no `Store`, so the app can run it on a thread.
-/// Sends ticker symbols only.
-pub fn fetch_prices(instruments: &[Instrument], since: NaiveDate) -> Result<PriceRefresh> {
+/// Fetches the current prices, and the daily closes and splits from `since` on, from Yahoo
+/// Finance, and the official dollar rates from `rates_since` on from the ECB. Blocking, takes no
+/// `Store`, so the app can run it on a thread. Sends ticker symbols and those two dates only.
+pub fn fetch_prices(
+    instruments: &[Instrument],
+    since: NaiveDate,
+    rates_since: Option<NaiveDate>,
+) -> PriceRefresh {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(10)))
         .user_agent("Mozilla/5.0")
         .build()
         .into();
     let now = Utc::now();
-    Ok(refresh(instruments, |ticker| {
+    let download = |url: String| {
         agent
-            .get(chart_url(ticker, since, now))
+            .get(url)
             .call()
             .and_then(|mut response| response.body_mut().read_to_string())
             .map_err(|e| e.to_string())
-    }))
+    };
+    let mut result = refresh(instruments, |ticker| {
+        download(chart_url(ticker, since, now))
+    });
+    if let Some(since) = rates_since {
+        match download(rates::url(since))
+            .map_err(PriceError::Download)
+            .and_then(|body| rates::parse(&body))
+        {
+            Ok(rates) => result.rates = rates,
+            Err(error) => result.rates_failure = Some(error),
+        }
+    }
+    result
 }
 
 fn chart_url(ticker: &str, since: NaiveDate, now: DateTime<Utc>) -> String {
@@ -92,7 +114,7 @@ fn chart_url(ticker: &str, since: NaiveDate, now: DateTime<Utc>) -> String {
     // a few days extra, so that the first day has a price even after a holiday
     let from = (since - Days::new(RATE_DAYS)).and_time(NaiveTime::MIN);
     format!(
-        "https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?period1={}&period2={}&interval=1d",
+        "https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?period1={}&period2={}&interval=1d&events=split",
         from.and_utc().timestamp(),
         now.timestamp()
     )
@@ -124,7 +146,6 @@ fn refresh(
                         })
                         .as_ref()
                         .map_err(Clone::clone)?;
-                    result.usd_per_eur = Some(fx.price);
                     let price = market
                         .price
                         .checked_div(fx.price)
@@ -139,6 +160,12 @@ fn refresh(
                     instrument_id: instrument.id,
                     date,
                     price_eur: rounded(price),
+                }));
+            result
+                .splits
+                .extend(market.splits.into_iter().map(|s| Split {
+                    instrument_id: instrument.id,
+                    ..s
                 }));
             Ok(Quote {
                 instrument_id: instrument.id,
@@ -183,6 +210,8 @@ struct Market {
     currency: String,
     at: DateTime<Utc>,
     closes: Closes,
+    /// Without their instrument.
+    splits: Vec<Split>,
 }
 
 #[derive(Deserialize)]
@@ -202,6 +231,22 @@ struct ChartResult {
     timestamp: Vec<i64>,
     #[serde(default)]
     indicators: Indicators,
+    #[serde(default)]
+    events: Events,
+}
+
+#[derive(Default, Deserialize)]
+struct Events {
+    /// By the time of the split.
+    #[serde(default)]
+    splits: HashMap<String, SplitEvent>,
+}
+
+#[derive(Deserialize)]
+struct SplitEvent {
+    date: i64,
+    numerator: Num,
+    denominator: Num,
 }
 
 #[derive(Default, Deserialize)]
@@ -236,6 +281,7 @@ fn parse_chart(body: &str) -> std::result::Result<Market, PriceError> {
         .and_then(|r| r.into_iter().next())
         .ok_or(PriceError::NoData)?;
     let closes = closes(&result);
+    let splits = splits(&result);
     let meta = result.meta;
     let price = meta
         .regular_market_price
@@ -251,7 +297,34 @@ fn parse_chart(body: &str) -> std::result::Result<Market, PriceError> {
         currency: meta.currency.ok_or(PriceError::NoCurrency)?,
         at,
         closes,
+        splits,
     })
+}
+
+fn local_date(at: i64, meta: &Meta) -> Option<NaiveDate> {
+    let local = at.checked_add(meta.gmtoffset)?;
+    Some(DateTime::from_timestamp(local, 0)?.date_naive())
+}
+
+fn splits(result: &ChartResult) -> Vec<Split> {
+    let mut splits: Vec<Split> = result
+        .events
+        .splits
+        .values()
+        .filter_map(|s| {
+            let (new_units, old_units) = (s.numerator.0, s.denominator.0);
+            let usable = Decimal::ONE..=Decimal::from(10_000);
+            (usable.contains(&new_units) && usable.contains(&old_units) && new_units != old_units)
+                .then_some(Split {
+                    instrument_id: 0,
+                    date: local_date(s.date, &result.meta)?,
+                    new_units,
+                    old_units,
+                })
+        })
+        .collect();
+    splits.sort_by_key(|s| s.date);
+    splits
 }
 
 /// One close per trading day, on the exchange's own date. Days without a price are left out.
@@ -264,8 +337,7 @@ fn closes(result: &ChartResult) -> Closes {
         .iter()
         .zip(&candles.close)
         .filter_map(|(at, close)| {
-            let local = at.checked_add(result.meta.gmtoffset)?;
-            let date = DateTime::from_timestamp(local, 0)?.date_naive();
+            let date = local_date(*at, &result.meta)?;
             let price = close.as_ref()?.0;
             (price > Decimal::ZERO).then_some((date, price))
         })

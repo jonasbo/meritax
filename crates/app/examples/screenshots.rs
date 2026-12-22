@@ -16,8 +16,8 @@ use std::time::Duration;
 use chrono::{Datelike, NaiveDate, Utc};
 use meritax_app::controller::App;
 use meritax_app::*;
-use meritax_core::{Close2025, Currency, Side, Trade};
-use meritax_store::{Close, Quote, Store};
+use meritax_core::{Close2025, Currency, Side, Split, Trade};
+use meritax_store::{Close, PriceRefresh, Quote, Store};
 use rust_decimal::Decimal;
 use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
 
@@ -27,7 +27,8 @@ fn step(action: impl Fn(&MainWindow) + 'static) -> Step {
     Box::new(move |app| action(&app.window))
 }
 
-/// An invented sale of 4 Demo World units, and a year of prices for every ETF.
+/// An invented sale of 4 Demo World units, a 2 for 1 split of Demo Europa, a dollar rate for
+/// every day, and a year of prices for every ETF.
 fn add_demo_sale(path: &Path) -> Result<(), Box<dyn Error>> {
     let mut store = Store::open(path)?;
     let portfolio = store.portfolio()?;
@@ -54,7 +55,15 @@ fn add_demo_sale(path: &Path) -> Result<(), Box<dyn Error>> {
         reference: Some("DEMO-SALE".into()),
     })?;
     let imported = store.quotes()?;
-    let mut quotes = Vec::new();
+    let day = |month, day| NaiveDate::from_ymd_opt(2026, month, day).ok_or("date");
+    let mut refresh = PriceRefresh {
+        rates: day(1, 1)?
+            .iter_days()
+            .take_while(|d| *d <= Utc::now().date_naive())
+            .map(|d| (d, Decimal::new(10842, 4)))
+            .collect(),
+        ..PriceRefresh::default()
+    };
     for quote in imported {
         let instrument = portfolio
             .instruments
@@ -68,16 +77,33 @@ fn add_demo_sale(path: &Path) -> Result<(), Box<dyn Error>> {
         };
         let known = instrument.and_then(|i| i.close_2025.as_ref());
         let first = known.unwrap_or(&bought);
-        let mut closes = demo_closes(quote.instrument_id, first, quote.price_eur);
+        let split = instrument.is_some_and(|i| i.isin == "XX0000000004");
+        let parts = Decimal::from(if split { 2 } else { 1 });
+        if split {
+            refresh.splits.push(Split {
+                instrument_id: quote.instrument_id,
+                date: day(6, 1)?,
+                new_units: parts,
+                old_units: Decimal::ONE,
+            });
+        }
+        let first = Close2025 {
+            price_eur: first.price_eur / parts,
+            ..first.clone()
+        };
+        let price_eur = quote.price_eur / parts;
+        let mut closes = demo_closes(quote.instrument_id, &first, price_eur);
         closes.retain(|c| known.is_some() || !(4..=5).contains(&c.date.month()));
-        store.save_closes(&closes)?;
-        quotes.push(Quote {
+        refresh.closes.extend(closes);
+        refresh.quotes.push(Quote {
+            price_eur,
             at: Utc::now(),
             source: "yahoo".into(),
             ..quote
         });
     }
-    store.save_quotes(&quotes)?;
+    let news = store.save_refresh(&refresh)?;
+    check("the split applies", news.len() == 1 && news[0].applied);
     Ok(())
 }
 
@@ -343,6 +369,23 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
                 etf.set_isin("XX12".into());
                 etf.set_name("Demo Nieuw".into());
                 etf.invoke_save();
+                admin.invoke_add_split();
+                let split = w.global::<SplitForm>();
+                split.set_etf(1);
+                split.set_date("01/09/2026".into());
+                split.set_new_units("3".into());
+                split.invoke_save();
+                check("add split", !split.get_open());
+                let rows = admin.get_splits().rows;
+                check("two splits", rows.row_count() == 2);
+                admin.invoke_edit_split(rows.row_data(0).map_or(0, |r| r.id));
+                check(
+                    "can be removed",
+                    split.get_editing() && !split.get_reported(),
+                );
+                split.invoke_remove();
+                check("remove split", admin.get_splits().rows.row_count() == 1);
+                admin.invoke_edit_split(rows.row_data(1).map_or(0, |r| r.id));
                 admin.invoke_add_year();
                 let price = w.global::<PriceForm>();
                 price.set_price("12,5".into());
@@ -355,6 +398,7 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
                 w.global::<AccountForm>().invoke_cancel();
                 w.global::<EtfForm>().invoke_cancel();
                 w.global::<YearForm>().invoke_cancel();
+                w.global::<AdminData>().invoke_add_split();
                 w.global::<PriceForm>().set_etf(1);
                 w.global::<PriceForm>().set_price("113,20".into());
                 w.global::<PriceForm>().invoke_save();
@@ -365,6 +409,7 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
             "over",
             vec![step(|w| {
                 w.global::<PersonForm>().invoke_cancel();
+                w.global::<SplitForm>().invoke_cancel();
                 show(w, 5);
             })],
         ),

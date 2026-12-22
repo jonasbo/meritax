@@ -77,7 +77,6 @@ fn a_refresh_converts_dollars_and_keeps_going_after_failures() {
         .collect();
     assert_eq!(prices, [(1, dec!(10.0001)), (4, dec!(40)), (6, dec!(80))]);
     assert!(result.quotes.iter().all(|q| q.source == "yahoo"));
-    assert_eq!(result.usd_per_eur, Some(dec!(1.25)));
     let failures: Vec<_> = result
         .failures
         .iter()
@@ -105,7 +104,6 @@ fn a_missing_rate_fails_only_dollar_prices() {
     });
     assert_eq!(result.quotes.len(), 1);
     assert_eq!(result.failures.len(), 2);
-    assert_eq!(result.usd_per_eur, None);
 }
 
 fn day(text: &str) -> NaiveDate {
@@ -157,7 +155,39 @@ fn urls_hold_the_encoded_ticker_and_the_period() {
     let now = DateTime::from_timestamp(1782900000, 0).unwrap();
     assert_eq!(
         chart_url("EURUSD=X", day("2026-01-08"), now),
-        "https://query1.finance.yahoo.com/v8/finance/chart/EURUSD%3DX?period1=1767225600&period2=1782900000&interval=1d"
+        "https://query1.finance.yahoo.com/v8/finance/chart/EURUSD%3DX?period1=1767225600&period2=1782900000&interval=1d&events=split"
     );
     assert!(chart_url("a/b?", day("2026-01-08"), now).contains("/a%2Fb%3F?"));
+}
+
+#[test]
+fn splits_come_with_the_closes() {
+    let split = |at: i64, new: &str, old: &str| {
+        format!(r#""{at}":{{"date":{at},"numerator":{new},"denominator":{old},"splitRatio":"x"}}"#)
+    };
+    // the second one is not a split at all
+    let events = [
+        split(1767776400, "4.0", "1.0"),
+        split(1767600000, "1", "1"),
+        split(1767686400, "1", "10"),
+    ]
+    .join(",");
+    let body = chart_with_closes("EUR", "[10,10,10]").replace(
+        r#""indicators""#,
+        &format!(r#""events":{{"splits":{{{events}}}}},"indicators""#),
+    );
+    let result = refresh(&[instrument(7, Some("A"))], |_| Ok(body.clone()));
+    let split = |date: &str, new_units, old_units| Split {
+        instrument_id: 7,
+        date: day(date),
+        new_units,
+        old_units,
+    };
+    assert_eq!(
+        result.splits,
+        [
+            split("2026-01-06", dec!(1), dec!(10)),
+            split("2026-01-07", dec!(4), dec!(1))
+        ]
+    );
 }

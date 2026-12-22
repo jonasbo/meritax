@@ -15,7 +15,7 @@ use std::sync::mpsc::Receiver;
 
 use chrono::{Datelike, Local, NaiveDate};
 use meritax_core::{DayValue, Portfolio, Report, TradeId, calculate, growth};
-use meritax_store::{Allocation, PriceRefresh, Quote, Result as StoreResult, Store, default_path};
+use meritax_store::{Allocation, PriceRefresh, Quote, Store, StoredSplit, default_path};
 use slint::ComponentHandle;
 
 use crate::view::Sort;
@@ -28,6 +28,7 @@ struct Data {
     report: Report,
     quotes: Vec<Quote>,
     allocations: Vec<Allocation>,
+    splits: Vec<StoredSplit>,
     /// The value per day until today.
     days: Vec<DayValue>,
     empty: bool,
@@ -46,7 +47,11 @@ struct State {
     /// The stored trade being edited; `None` while adding one.
     editing: Option<meritax_core::Trade>,
     deleting: Option<TradeId>,
-    prices: Option<Receiver<StoreResult<PriceRefresh>>>,
+    prices: Option<Receiver<PriceRefresh>>,
+    /// Missing exchange rates are only looked up while this is on.
+    online: bool,
+    /// Days whose rate was looked up since the start, to ask only once.
+    asked_rates: HashSet<NaiveDate>,
     forms: admin::Editing,
 }
 
@@ -86,6 +91,7 @@ impl Controller {
         self.show_simulation(&ui);
         self.show_admin(&ui);
         self.refresh_choices(&ui);
+        self.fetch_missing_rates();
     }
 
     fn navigate(&self, screen: i32) {
@@ -117,6 +123,7 @@ impl State {
         self.data.portfolio = self.store.portfolio().map_err(message)?;
         self.data.quotes = self.store.quotes().map_err(message)?;
         self.data.allocations = self.store.allocations().map_err(message)?;
+        self.data.splits = self.store.splits().map_err(message)?;
         let portfolio = &self.data.portfolio;
         self.data.report = calculate(portfolio, until_year(portfolio))
             .map_err(|e| errors::engine(&e, portfolio))?;
@@ -163,12 +170,20 @@ impl App {
                 editing: None,
                 deleting: None,
                 prices: None,
+                online: false,
+                asked_rates: HashSet::new(),
                 forms: Default::default(),
             }),
         });
         controller.bind(&window);
         controller.reload();
         Ok(App { window, controller })
+    }
+
+    /// From now on, looks up exchange rates that are missing.
+    pub fn go_online(&self) {
+        self.controller.state().online = true;
+        self.controller.fetch_missing_rates();
     }
 
     /// Reads the database again.
@@ -198,7 +213,10 @@ fn show_error(message: String) -> Result<(), slint::PlatformError> {
 
 pub fn run() -> Result<(), slint::PlatformError> {
     match database_path().and_then(|path| App::open(&path)) {
-        Ok(app) => app.window.run(),
+        Ok(app) => {
+            app.go_online();
+            app.window.run()
+        }
         Err(message) => show_error(message),
     }
 }

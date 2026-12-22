@@ -426,6 +426,20 @@ fn gain_cell(h: &Holding) -> Cell {
     }
 }
 
+/// The 2025 close per unit of today, so that it compares with the current price.
+fn close_cell(portfolio: &Portfolio, h: &Holding) -> Cell {
+    let Some(close) = h.instrument.and_then(|i| i.close_2025.as_ref()) else {
+        return Cell::new(DASH);
+    };
+    let splits = portfolio.split_factor(h.cost.instrument_id, close.date, None);
+    let cell = Cell::new(format::unit_price("€", splits.price(close.price_eur), 3));
+    if splits.is_none() {
+        cell
+    } else {
+        cell.note("na splitsing")
+    }
+}
+
 fn position_row(portfolio: &Portfolio, h: &Holding, total: Decimal, entries: &[Entry]) -> Row {
     let cost = h.cost;
     let detail = h.instrument.map_or_else(String::new, |i| {
@@ -439,7 +453,6 @@ fn position_row(portfolio: &Portfolio, h: &Holding, total: Decimal, entries: &[E
     let average = cost
         .purchase_cost_eur
         .and_then(|p| p.checked_div(cost.quantity));
-    let close = h.instrument.and_then(|i| i.close_2025.as_ref());
     let tax_cost = Cell::new(format::eur_or_dash(cost.tax_cost_eur));
     let weight = h
         .value
@@ -451,9 +464,7 @@ fn position_row(portfolio: &Portfolio, h: &Holding, total: Decimal, entries: &[E
             Cell::new(format::quantity(cost.quantity)),
             Cell::new(average.map_or_else(|| DASH.into(), |p| format::unit_price("€", p, 3))),
             Cell::new(format::eur_or_dash(cost.purchase_cost_eur)),
-            Cell::new(
-                close.map_or_else(|| DASH.into(), |c| format::unit_price("€", c.price_eur, 3)),
-            ),
+            close_cell(portfolio, h),
             if cost.estimated {
                 tax_cost.note("geschat")
             } else {
@@ -468,7 +479,12 @@ fn position_row(portfolio: &Portfolio, h: &Holding, total: Decimal, entries: &[E
                     .map_or_else(|| DASH.into(), |t| format::percent(t, 2)),
             ),
         ],
-        details: transactions::details(entries, cost.account_id, cost.instrument_id),
+        details: transactions::details(
+            &portfolio.splits,
+            entries,
+            cost.account_id,
+            cost.instrument_id,
+        ),
         ..Row::default()
     }
 }

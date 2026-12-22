@@ -9,6 +9,7 @@ It is a calculation aid, not tax advice.
 - Shows a dashboard with the portfolio's growth, return, monthly results, regions, countries and costs.
 - Lists positions with their unrealised gains, and how much gain is still free of tax this year.
 - Calculates gains with the oldest units sold first, per securities account, and leaves fees out.
+- Follows share splits, so units and prices from before a split stay as you entered them.
 - Values units bought before 2026 at the closing price of 31 December 2025, or at a higher average purchase price for sales until the end of 2030.
 - Applies losses, the yearly exemption and the carried-over exemption per person, and splits joint accounts.
 - Shows what a sale would cost in tax before you make it.
@@ -18,13 +19,22 @@ Bond funds, crypto, options, insurance products and holdings of 20% or more are 
 
 ## Your data
 
-Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. "Koersen bijwerken" sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices, and nothing else leaves your computer.
+Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. Two services are asked for data, and nothing else leaves your computer:
+
+- "Koersen bijwerken" sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices and share splits.
+- When a dollar transaction has no exchange rate, the app sends its date to the European Central Bank to get the rate. This also happens at the start of the app and while you fill in the form.
 
 This repository is public. Never commit a database or a real `transacties.json`; both are in `.gitignore`, and all sample data is invented.
 
 ## The growth chart
 
-The value of each day is the units held times that day's closing price. Without a price from the last week, the last known one is used and the line is dashed. The return is time-weighted, so money added or taken out does not count as gain. Units without a purchase date are counted from 31 December 2025. Yahoo adjusts past prices for share splits, but this app does not track splits.
+The value of each day is the units held times that day's closing price. Without a price from the last week, the last known one is used and the line is dashed. The return is time-weighted, so money added or taken out does not count as gain. Units without a purchase date are counted from 31 December 2025.
+
+## Exchange rates and share splits
+
+A dollar transaction without a rate of its own uses the ECB's reference rate of its execution date, or of the last working day before it. The rate you type always wins. Until a rate is known, the cost is estimated from the net amount.
+
+Enter transactions and the closing price of 2025 as they were on their own day. A split changes everything before its date. "Koersen bijwerken" records the splits that Yahoo reports and applies them; under "Beheer" you can add one, or stop one from applying when your transactions already are in new units. A reported split that would leave too few units for a sale you recorded is not applied. Units after a reverse split are rounded to 6 decimals.
 
 ## Build
 
