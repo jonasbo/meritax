@@ -1,0 +1,109 @@
+import { Label, Muted, Button, Card, Kpi, Page, TextField, ErrorText, ErrorBanner } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+import { KpiData } from "portfolio.slint";
+
+export global PlanData {
+    in-out property <string> date;
+    in-out property <string> fee;
+    in-out property <string> spread;
+    in-out property <string> margin;
+    in-out property <string> error;
+    in-out property <bool> has-result;
+    in-out property <string> verdict;
+    in-out property <string> explanation;
+    in-out property <string> warnings;
+    in-out property <[KpiData]> kpis;
+    in-out property <TableData> orders;
+    in-out property <TableData> owners;
+    in-out property <TableData> skipped;
+    in-out property <int> skipped-count;
+    callback calculate();
+    // any edit makes the shown plan stale
+    public function edited() {
+        has-result = false;
+        error = "";
+    }
+}
+
+component Input inherits TextField {
+    edited => { PlanData.edited(); }
+    accepted => { PlanData.calculate(); }
+}
+
+export component PlanScreen inherits Page {
+    in property <string> error;
+    if root.error != "": ErrorBanner { text: root.error; }
+    Card {
+        title: "Vrijstelling benutten voor het jaareinde";
+        note: "er wordt niets opgeslagen of besteld";
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 12px;
+                Input { label: "Datum van de orders"; placeholder: "dd/mm/jjjj"; text <=> PlanData.date; }
+                Input { label: "Kosten broker per order (EUR)"; placeholder: "0"; text <=> PlanData.fee; }
+                Input { label: "Verschil bied- en laatkoers (%)"; placeholder: "0"; text <=> PlanData.spread; }
+                Input { label: "Marge voor koersstijging (%)"; placeholder: "0"; text <=> PlanData.margin; }
+            }
+            if PlanData.error != "": ErrorText { text: PlanData.error; }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    primary: true;
+                    text: "Bereken";
+                    clicked => { PlanData.calculate(); }
+                }
+            }
+        }
+    }
+    if PlanData.has-result: Card {
+        title: PlanData.verdict;
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            spacing: 8px;
+            Label { text: PlanData.explanation; wrap: word-wrap; }
+            if PlanData.warnings != "": Muted { text: PlanData.warnings; wrap: word-wrap; }
+        }
+    }
+    if PlanData.has-result: HorizontalLayout {
+        spacing: 12px;
+        for kpi in PlanData.kpis: Kpi {
+            label: kpi.label;
+            value: kpi.value;
+            sub: kpi.sub;
+            tone: kpi.tone;
+            preferred-width: 0px;
+        }
+    }
+    if PlanData.has-result: Card {
+        title: "Verkopen en terugkopen";
+        note: "per rij één verkoop en één aankoop van evenveel stuks";
+        Table { data: PlanData.orders; empty-text: "Geen orders die de moeite lonen."; }
+    }
+    if PlanData.has-result: Card {
+        title: "Vrijstelling per persoon";
+        Table { data: PlanData.owners; }
+    }
+    if PlanData.has-result && PlanData.skipped-count > 0: Card {
+        title: "Niet in het plan";
+        Table { data: PlanData.skipped; }
+    }
+    Card {
+        title: "Wat nog onzeker is";
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            spacing: 6px;
+            Label {
+                wrap: word-wrap;
+                text: "Volgens circulaire 2026/C/74 (nr. 101) kies je zelf wanneer je winst neemt en is de vrijstellingen optimaal benutten geen misbruik. Over meteen terugkopen van dezelfde ETF vonden we geen uitdrukkelijke regel, maar de volledige tekst is nog niet nagelezen.";
+            }
+            Label {
+                wrap: word-wrap;
+                text: "De datum van uitvoering telt, niet die van de betaling. Wacht niet tot 31 december: dan zijn niet alle beurzen open. Houdt je bank de belasting zelf in, dan doet ze dat zonder je vrijstelling en vraag je het bedrag terug in je aangifte.";
+            }
+        }
+    }
+}

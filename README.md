@@ -13,6 +13,8 @@ It is a calculation aid, not tax advice.
 - Applies losses, the yearly exemption and the carried-over exemption per person, and splits joint accounts.
 - Shows what a sale would cost in tax before you make it.
 - Imports transactions from the CSV or Excel file that your bank or broker exports.
+- Plans the year end: which units to sell and buy back so that their gain uses up your exemption, what that costs, and how likely later tax must be for it to pay off.
+- Knows the stock exchange tax per ETF (0.12%, 0.35% or 1.32%), and marks it as estimated until you fill it in.
 - Exports the sales and yearly results as CSV.
 
 Bond funds, crypto, options, insurance products and holdings of 20% or more are not supported. The tax rules follow published summaries of the law and of circular 2026/C/74, not the full text of the circular.
@@ -28,6 +30,12 @@ This repository is public. Never commit a database or a real `transacties.json`;
 "Importeer bankbestand" on the "Transacties" screen reads any CSV or Excel table with one transaction per row. It guesses which column holds what from the column names; you correct that where needed, and it is remembered for the next file with the same columns.
 
 Nothing is stored until you confirm. Rows already recorded, rows whose amounts don't add up and rows that may already be in your opening position are left out unless you switch them on. The app backs up the database first, and checks with the tax engine that you never sell more than you hold.
+
+## The year-end planner
+
+Selling and buying back resets the purchase price, so a gain within this year's exemption is not taxed later. The planner sells the oldest units first, stays within every owner's exemption with a margin for rising prices, and leaves out orders that cost more than they can save. It counts the stock exchange tax on both orders, broker fees, the spread and the additional exemption you no longer carry over. It proposes whole units and orders nothing.
+
+Number 101 of circular 2026/C/74 says that you choose when to take gains, and that making the best use of the exemptions is not abuse. The part of the circular that was readable says nothing explicit about buying back the same fund straight away.
 
 ## The growth chart
 

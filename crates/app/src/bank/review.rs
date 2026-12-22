@@ -510,6 +510,7 @@ fn added(unknown: &BTreeMap<String, Unknown>) -> HashMap<String, Instrument> {
                 ticker: None,
                 category: String::new(),
                 ter_pct: None,
+                exchange_tax: None,
                 holds_bonds: false,
                 close_2025: None,
             };

@@ -29,6 +29,7 @@ fn etf() -> EtfInput {
         category: "Aandelen".into(),
         ter: "0,2".into(),
         holds_bonds: false,
+        exchange_tax: Some(ExchangeTax::Middle),
         close: "100,50".into(),
         close_date: "31/12/2025".into(),
     }
