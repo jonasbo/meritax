@@ -371,6 +371,35 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
     ]
 }
 
+/// A bank file goes in with one new ETF; the rows that look wrong stay out.
+fn choose_new_etf(w: &MainWindow) {
+    let bank = w.global::<BankData>();
+    bank.set_account(1);
+    bank.invoke_account_chosen();
+    check("one unknown ETF", bank.get_securities().row_count() == 1);
+    check(
+        "three rows ready",
+        bank.get_import_label() == "Importeer 3 transacties",
+    );
+    bank.invoke_security_chosen(0, 1);
+    let chosen = bank.get_securities().row_data(0);
+    check("choice is kept", chosen.is_some_and(|s| s.index == 1));
+    check(
+        "new ETF counts",
+        bank.get_import_label() == "Importeer 4 transacties",
+    );
+}
+
+fn import_bank_file(w: &MainWindow) {
+    let bank = w.global::<BankData>();
+    bank.invoke_save();
+    check("bank import", !bank.get_open() && !bank.get_status_error());
+    check(
+        "import status",
+        bank.get_status().starts_with("4 transacties"),
+    );
+}
+
 fn save_png(window: &MainWindow, path: &Path) -> Result<(), Box<dyn Error>> {
     let shot = window.window().take_snapshot()?;
     let mut encoder = png::Encoder::new(
@@ -488,6 +517,32 @@ fn main() -> Result<(), Box<dyn Error>> {
             add(&app, name, label, steps);
         }
     }
+    let bank_file = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/bank-demo.csv");
+    let open_file = move |app: &App| {
+        show(&app.window, 1);
+        resize(&app.window, size.1.max(1300));
+        app.open_bank_file(&bank_file);
+    };
+    let light: Vec<Step> = vec![scheme(false), Box::new(open_file.clone())];
+    add(&app, "bankbestand", "licht", light);
+    let chosen = || step(choose_new_etf);
+    add(&app, "bankbestand-etf", "licht", vec![chosen()]);
+    let dark: Vec<Step> = vec![scheme(true), Box::new(open_file.clone()), chosen()];
+    add(&app, "bankbestand-etf", "donker", dark);
+    let done = || step(import_bank_file);
+    add(&app, "bankbestand-klaar", "donker", vec![done()]);
+    // the same file again has nothing new
+    let again: Vec<Step> = vec![
+        scheme(false),
+        Box::new(open_file),
+        step(|w| {
+            let bank = w.global::<BankData>();
+            bank.set_account(1);
+            bank.invoke_account_chosen();
+            check("nothing twice", !bank.get_can_import());
+        }),
+    ];
+    add(&app, "bankbestand-opnieuw", "licht", again);
     run(shots)?;
     std::fs::remove_dir_all(scratch)?;
     if FAILED.load(Ordering::Relaxed) {

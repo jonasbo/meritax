@@ -12,6 +12,7 @@ It is a calculation aid, not tax advice.
 - Values units bought before 2026 at the closing price of 31 December 2025, or at a higher average purchase price for sales until the end of 2030.
 - Applies losses, the yearly exemption and the carried-over exemption per person, and splits joint accounts.
 - Shows what a sale would cost in tax before you make it.
+- Imports transactions from the CSV or Excel file that your bank or broker exports.
 - Exports the sales and yearly results as CSV.
 
 Bond funds, crypto, options, insurance products and holdings of 20% or more are not supported. The tax rules follow published summaries of the law and of circular 2026/C/74, not the full text of the circular.
@@ -21,6 +22,12 @@ Bond funds, crypto, options, insurance products and holdings of 20% or more are 
 Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. "Koersen bijwerken" sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices, and nothing else leaves your computer.
 
 This repository is public. Never commit a database or a real `transacties.json`; both are in `.gitignore`, and all sample data is invented.
+
+## Importing a bank's file
+
+"Importeer bankbestand" on the "Transacties" screen reads any CSV or Excel table with one transaction per row. It guesses which column holds what from the column names; you correct that where needed, and it is remembered for the next file with the same columns.
+
+Nothing is stored until you confirm. Rows already recorded, rows whose amounts don't add up and rows that may already be in your opening position are left out unless you switch them on. The app backs up the database first, and checks with the tax engine that you never sell more than you hold.
 
 ## The growth chart
 

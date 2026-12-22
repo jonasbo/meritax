@@ -5,7 +5,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::{Result, StoreError};
 
 /// Entry `n` upgrades version `n` to `n + 1`. Never edit a released entry.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
 const V1: &str = "
 CREATE TABLE person (
@@ -103,6 +103,14 @@ CREATE TABLE price_history (
     date TEXT NOT NULL,
     close_eur TEXT NOT NULL,
     PRIMARY KEY (instrument_id, date)
+) STRICT, WITHOUT ROWID;
+";
+
+/// Which column holds what in a bank's export, by its column names. The app writes `mapping`.
+const V3: &str = "
+CREATE TABLE import_format (
+    columns TEXT PRIMARY KEY,
+    mapping TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
 ";
 

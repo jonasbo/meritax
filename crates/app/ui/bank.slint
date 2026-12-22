@@ -1,0 +1,150 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, ChoiceField, ErrorText } from "widgets.slint";
+import { Table, TableData } from "table.slint";
+
+export struct BankChoice {
+    label: string,
+    choices: [string],
+    index: int,
+}
+
+export struct BankChoices {
+    items: [BankChoice],
+}
+
+export global BankData {
+    in-out property <bool> open;
+    // bumped on every opening, to scroll the import into view
+    in-out property <int> opened;
+    in-out property <string> file;
+    // index 0 is "kies"
+    in-out property <[string]> accounts;
+    in-out property <int> account;
+    // what each column holds, in rows of `per-row`
+    out property <int> per-row: 4;
+    in-out property <[BankChoices]> columns;
+    // securities that are not in the portfolio yet
+    in-out property <[BankChoice]> securities;
+    in-out property <string> summary;
+    in-out property <string> other;
+    in-out property <TableData> preview;
+    in-out property <string> problem;
+    in-out property <string> import-label;
+    in-out property <bool> can-import;
+    // the outcome, shown when the import is closed
+    in-out property <string> status;
+    in-out property <bool> status-error;
+    callback pick();
+    callback account-chosen();
+    callback column-chosen(int, int);
+    callback security-chosen(int, int);
+    callback toggle(int);
+    callback save();
+    callback cancel();
+}
+
+component Rule inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    padding: 16px;
+    padding-top: 12px;
+    spacing: 12px;
+    VerticalLayout {
+        spacing: 2px;
+        Label { text: root.title; font-weight: 600; }
+        Muted { text: root.note; wrap: word-wrap; }
+    }
+    @children
+}
+
+export component BankImport inherits Card {
+    title: "Transacties importeren";
+    note: BankData.file;
+    Section {
+        title: "Kolommen";
+        note: "Kies per gegeven de kolom uit het bestand. Achter elke kolom staat de eerste waarde. Je keuze wordt onthouden voor het volgende bestand met dezelfde kolommen.";
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            ChoiceField {
+                width: 320px;
+                label: "Rekening in meritax";
+                model: BankData.accounts;
+                index <=> BankData.account;
+                selected => { BankData.account-chosen(); }
+            }
+        }
+        for group[r] in BankData.columns: HorizontalLayout {
+            spacing: 12px;
+            for field[i] in group.items: ChoiceField {
+                // equal columns, whatever the names in them
+                preferred-width: 0px;
+                min-width: 0px;
+                label: field.label;
+                model: field.choices;
+                index: field.index;
+                selected => { BankData.column-chosen(r * BankData.per-row + i, self.index); }
+            }
+        }
+    }
+    if BankData.securities.length > 0: Rule { }
+    if BankData.securities.length > 0: Section {
+        title: "Niet in je portefeuille";
+        note: "Voeg enkel aandelen-ETF's toe; voor andere effecten klopt de berekening niet.";
+        for security[i] in BankData.securities: HorizontalLayout {
+            spacing: 12px;
+            Label { text: security.label; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+            VerticalLayout {
+                width: 420px;
+                ChoiceField {
+                    label: "Wat doen we hiermee?";
+                    model: security.choices;
+                    index: security.index;
+                    selected => { BankData.security-chosen(i, self.index); }
+                }
+            }
+        }
+    }
+    Rule { }
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 6px;
+        if BankData.summary != "": Label { text: BankData.summary; wrap: word-wrap; }
+        if BankData.other != "": Muted { text: BankData.other; wrap: word-wrap; }
+        if BankData.problem != "": ErrorText { text: BankData.problem; }
+        HorizontalLayout {
+            padding-top: 6px;
+            spacing: 8px;
+            alignment: start;
+            Button {
+                primary: true;
+                text: BankData.import-label;
+                enabled: BankData.can-import;
+                clicked => { BankData.save(); }
+            }
+            Button {
+                text: "Ander bestand…";
+                clicked => { BankData.pick(); }
+            }
+            Button {
+                text: "Annuleren";
+                clicked => { BankData.cancel(); }
+            }
+        }
+    }
+    if BankData.preview.rows.length > 0: Rule { }
+    if BankData.preview.rows.length > 0: Table {
+        data: BankData.preview;
+        actions: true;
+        removable: false;
+        what: "regel ";
+        edit(line) => { BankData.toggle(line); }
+    }
+}

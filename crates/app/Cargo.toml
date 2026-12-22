@@ -19,12 +19,16 @@ rust_decimal.workspace = true
 slint = { version = "1.19", features = ["raw-window-handle-06"] }
 rfd = "0.18"
 rust_decimal_macros.workspace = true
+calamine = { version = "0.40.0", features = ["chrono"] }
+csv = "1.4.0"
+encoding_rs = "0.8.44"
 
 [build-dependencies]
 slint-build = "1.19"
 
 [dev-dependencies]
 png = "0.18"
+rust_xlsxwriter = "0.107.0"
 
 # No unsafe_code lint here: Slint's generated code needs unsafe.
 

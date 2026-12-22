@@ -64,6 +64,7 @@ fn row(index: usize, row: &Row, expanded: bool) -> TableRow {
         detail_note: row.detail_note.as_str().into(),
         expanded,
         editable: row.editable,
+        action: row.action.into(),
     }
 }
 
