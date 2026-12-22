@@ -1,6 +1,7 @@
 //! State and callbacks: reads the store, calls the view functions and fills the window.
 
 mod admin;
+mod background;
 mod bank;
 mod charts;
 mod convert;
@@ -25,7 +26,7 @@ use slint::ComponentHandle;
 
 use crate::update::Update;
 use crate::view::{Sort, mix::add_metals};
-use crate::{AboutData, AppData, BankData, ErrorWindow, MainWindow, errors};
+use crate::{AboutData, AppData, BankData, ErrorWindow, MainWindow, Tray, errors, platform};
 
 /// Everything read from the store, and what the engine makes of it.
 #[derive(Default)]
@@ -67,11 +68,14 @@ struct State {
     update: Option<Update>,
     forms: admin::Editing,
     import: Option<bank::Import>,
+    schedule: background::Schedule,
 }
 
 pub struct Controller {
     ui: slint::Weak<MainWindow>,
     state: RefCell<State>,
+    /// Empty until the tray icon is there.
+    tray: RefCell<slint::Weak<Tray>>,
 }
 
 fn today() -> NaiveDate {
@@ -110,6 +114,7 @@ impl Controller {
         self.show_admin(&ui);
         self.refresh_choices(&ui);
         self.show_bank(&ui);
+        self.show_tray();
         self.fetch_missing_rates();
     }
 
@@ -118,6 +123,7 @@ impl Controller {
             ui.global::<AppData>().set_screen(screen);
             // the outcome of an import has been read by now
             ui.global::<BankData>().set_status("".into());
+            self.show_startup(&ui);
         }
     }
 
@@ -200,20 +206,16 @@ impl App {
                 asked_rates: HashSet::new(),
                 forms: Default::default(),
                 import: None,
+                schedule: Default::default(),
             }),
+            tray: Default::default(),
         });
         controller.bind(&window);
         controller.restore_deposit(&window);
         controller.restore_outlook(&window);
+        controller.restore_settings(&window);
         controller.reload();
         Ok(App { window, controller })
-    }
-
-    /// From now on, looks up exchange rates that are missing. Also looks for an update, once.
-    pub fn go_online(&self) {
-        self.controller.state().online = true;
-        self.controller.fetch_missing_rates();
-        self.controller.check_updates_at_start();
     }
 
     /// Reads the database again.
@@ -246,11 +248,20 @@ fn show_error(message: String) -> Result<(), slint::PlatformError> {
     window.run()
 }
 
-pub fn run() -> Result<(), slint::PlatformError> {
-    match database_path().and_then(|path| App::open(&path)) {
+/// Runs until the user quits. With `hidden` only the tray icon shows at first.
+pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
+    let path = match database_path() {
+        Ok(path) => path,
+        Err(message) => return show_error(message),
+    };
+    // before the database is opened, so that two copies never write to it
+    let Some(instance) = platform::only_instance(&path, hidden) else {
+        return Ok(());
+    };
+    match App::open(&path) {
         Ok(app) => {
-            app.go_online();
-            app.window.run()
+            let _background = app.start(instance, hidden)?;
+            slint::run_event_loop_until_quit()
         }
         Err(message) => show_error(message),
     }

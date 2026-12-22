@@ -1,4 +1,5 @@
-# Installs meritax, updates it by clicking through the app, and uninstalls it, while a database
+# Installs meritax, updates it by clicking through the app, tries the tray and starting with
+# Windows, and uninstalls it, while a database
 # is in place. It uses the real folders of the account it runs in, so it only runs on GitHub.
 param(
     [Parameter(Mandatory)] [string] $Setup,
@@ -24,20 +25,31 @@ function Get-Window {
     Get-Process meritax -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'meritax' | Select-Object -First 1
 }
 
-function Click([string] $Name) {
+# The control with this name that supports the pattern.
+function Find-Control([string] $Name, $Pattern) {
     $byName = [System.Windows.Automation.PropertyCondition]::new(
         [System.Windows.Automation.AutomationElement]::NameProperty, $Name)
-    $button = Wait-Until "button '$Name'" {
+    Wait-Until "control '$Name'" {
         $window = Get-Window
         if ($window) {
             $root = [System.Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle)
             $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $byName) |
-                Where-Object { $_.GetSupportedPatterns().Id -contains [System.Windows.Automation.InvokePattern]::Pattern.Id } |
+                Where-Object { $_.GetSupportedPatterns().Id -contains $Pattern.Id } |
                 Select-Object -First 1
         }
     }
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Click([string] $Name) {
+    $pattern = [System.Windows.Automation.InvokePattern]::Pattern
+    (Find-Control $Name $pattern).GetCurrentPattern($pattern).Invoke()
     Write-Host "clicked '$Name'"
+}
+
+function Switch-Box([string] $Name) {
+    $pattern = [System.Windows.Automation.TogglePattern]::Pattern
+    (Find-Control $Name $pattern).GetCurrentPattern($pattern).Toggle()
+    Write-Host "switched '$Name'"
 }
 
 $app = "$env:LOCALAPPDATA\MeritaxApp"
@@ -70,8 +82,49 @@ $installed = ([xml](Get-Content "$app\current\sq.version" -Raw)).package.metadat
 if ($installed -ne $NewVersion) { throw "version $installed is installed, not $NewVersion" }
 Assert-Data 'the update'
 
+# Starting with Windows, and working on in the tray after closing.
+$exe = "$app\current\meritax.exe"
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function Get-Startup { (Get-ItemProperty $run -ErrorAction Ignore).meritax }
+
+Click 'Beheer'
+Switch-Box 'starten met Windows, in het systeemvak'
+$command = Wait-Until 'startup entry' { Get-Startup }
+if ($command -ne "`"$exe`" --tray") { throw "the startup entry is $command" }
+
+function Assert-InTray([int] $Id, [string] $After) {
+    Wait-Until "no window after $After" { -not (Get-Window) } | Out-Null
+    Start-Sleep 3
+    $running = @(Get-Process meritax -ErrorAction Ignore)
+    if ($running.Count -ne 1 -or $running[0].Id -ne $Id) { throw "not just running after $After" }
+    if (Get-Window) { throw "there is a window after $After" }
+    Write-Host "in the tray after $After"
+}
+
+$new.CloseMainWindow() | Out-Null
+Assert-InTray $new.Id 'closing'
+Start-Process $exe
+Wait-Until 'the window of the running app' { Get-Window | Where-Object Id -eq $new.Id } | Out-Null
+
 Stop-Process $new
 $new.WaitForExit()
+# What Windows does at sign-in, twice.
+$hidden = Start-Process $exe '--tray' -PassThru
+Assert-InTray $hidden.Id 'signing in'
+Start-Process $exe '--tray'
+Assert-InTray $hidden.Id 'a second quiet start'
+Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction Ignore | Get-ItemProperty |
+    Where-Object ExecutablePath -like '*meritax.exe' | Format-List ExecutablePath, InitialTooltip
+Start-Process $exe
+$window = Wait-Until 'the window after signing in' { Get-Window | Where-Object Id -eq $hidden.Id }
+
+Click 'Beheer'
+Switch-Box 'bij het sluiten verder werken in het systeemvak'
+$window.CloseMainWindow() | Out-Null
+if (-not $hidden.WaitForExit(20000)) { throw 'closing did not end the app' }
+Write-Host 'closing ends the app when that is chosen'
+
 Start-Process "$app\Update.exe" 'uninstall', '--silent' -Wait
 if (Test-Path "$app\current") { throw 'uninstalling left the app behind' }
+if (Get-Startup) { throw 'uninstalling left the startup entry behind' }
 Assert-Data 'uninstalling'

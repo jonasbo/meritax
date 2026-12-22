@@ -1110,7 +1110,16 @@ pub(crate) fn insert_opening(conn: &Connection, o: &OpeningPosition) -> Result<(
     Ok(())
 }
 
+/// Adds a quote. Prices update every few minutes, so of each day only the last one that was
+/// downloaded is kept.
 pub(crate) fn insert_quote(conn: &Connection, q: &Quote) -> Result<()> {
+    if q.source == YAHOO {
+        conn.execute(
+            "DELETE FROM price WHERE instrument_id = ?1 AND source = ?2
+             AND at < ?3 AND substr(at, 1, 10) = substr(?3, 1, 10)",
+            params![q.instrument_id, q.source, Stamp(q.at)],
+        )?;
+    }
     conn.execute(
         "INSERT OR REPLACE INTO price (instrument_id, at, price_eur, source)
          VALUES (?1, ?2, ?3, ?4)",

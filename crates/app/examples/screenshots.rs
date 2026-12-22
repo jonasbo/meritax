@@ -431,14 +431,28 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
         ),
         (
             "simulatie",
-            vec![step(|w| {
-                show(w, 3);
-                let sim = w.global::<SimData>();
-                sim.set_position(0);
-                sim.invoke_position_changed();
-                sim.set_quantity("5".into());
-                sim.invoke_calculate();
-            })],
+            vec![
+                step(|w| {
+                    show(w, 3);
+                    let sim = w.global::<SimData>();
+                    sim.set_position(0);
+                    sim.invoke_position_changed();
+                    sim.set_quantity("5".into());
+                    sim.invoke_calculate();
+                    sim.set_price("123".into());
+                    sim.invoke_calculate();
+                    check("simulation", sim.get_has_result());
+                    // as an automatic price update does
+                }),
+                Box::new(|app| {
+                    app.reload();
+                    let sim = app.window.global::<SimData>();
+                    check(
+                        "an update keeps the simulation",
+                        sim.get_has_result() && sim.get_price() == "123",
+                    );
+                }),
+            ],
         ),
         (
             "jaareinde",
@@ -455,6 +469,15 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
             vec![step(|w| {
                 show(w, 4);
                 tall(w);
+                let settings = w.global::<SettingsData>();
+                check("15 minutes at first", settings.get_interval() == "15");
+                settings.set_interval("14".into());
+                settings.invoke_refresh_edited();
+                check("not below 15", !settings.get_error().is_empty());
+                settings.set_interval("15".into());
+                settings.invoke_refresh_edited();
+                check("15 is fine", settings.get_error().is_empty());
+                settings.set_tray(true);
             })],
         ),
         (

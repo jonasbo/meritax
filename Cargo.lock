@@ -2890,7 +2890,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-app"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "calamine",
  "chrono",
@@ -2899,6 +2899,7 @@ dependencies = [
  "meritax-core",
  "meritax-store",
  "png",
+ "raw-window-handle",
  "rfd",
  "rust_decimal",
  "rust_decimal_macros",
@@ -2906,12 +2907,13 @@ dependencies = [
  "slint",
  "slint-build",
  "velopack",
+ "windows-sys 0.61.2",
  "winresource",
 ]
 
 [[package]]
 name = "meritax-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "rust_decimal",
@@ -2921,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-store"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "meritax-core",

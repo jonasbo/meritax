@@ -872,3 +872,32 @@ fn official_rates_cover_holidays_and_replace_other_ones() {
     // too far from any rate
     assert_eq!(store.fx_rate(usd, day(2026, 4, 20)).unwrap(), None);
 }
+
+#[test]
+fn only_the_last_download_of_a_day_is_kept() {
+    let mut store = Store::open_in_memory().unwrap();
+    let id = store.add_instrument(&instrument_value()).unwrap();
+    let quote = |d, hour, source: &str| Quote {
+        instrument_id: id,
+        price_eur: Decimal::from(hour),
+        at: day(2026, 1, d).and_hms_opt(hour, 0, 0).unwrap().and_utc(),
+        source: source.into(),
+    };
+    for q in [
+        quote(5, 16, "yahoo"),
+        quote(6, 9, "manual"),
+        quote(6, 10, "yahoo"),
+        quote(6, 11, "yahoo"),
+    ] {
+        store.save_quotes(&[q]).unwrap();
+    }
+    let mut statement = store.conn.prepare("SELECT at FROM price ORDER BY at");
+    let hours: Vec<String> = statement
+        .as_mut()
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|at| at.unwrap()[8..13].to_string())
+        .collect();
+    assert_eq!(hours, ["05T16", "06T09", "06T11"]);
+}
