@@ -544,6 +544,20 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
             })],
         ),
         ("over", vec![step(|w| show(w, 5))]),
+        (
+            "over-update",
+            vec![step(|w| {
+                let update = w.global::<UpdateData>();
+                update.set_installed(true);
+                update.set_version("9.9.9".into());
+            })],
+        ),
+        (
+            "update-melding",
+            vec![step(|w| {
+                show(w, 0);
+            })],
+        ),
     ]
 }
 

@@ -3,3 +3,4 @@
 *.db-*
 transacties.json
 /dist
+/package

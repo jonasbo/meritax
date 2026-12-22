@@ -22,12 +22,19 @@ It is a calculation aid, not tax advice.
 
 Bond funds, crypto, options, insurance products and holdings of 20% or more are not supported. The tax rules follow published summaries of the law and of circular 2026/C/74, not the full text of the circular.
 
+## Install
+
+Download [the installer](https://github.com/jonasbo/meritax/releases/latest/download/MeritaxApp-win-Setup.exe) from the [releases](https://github.com/jonasbo/meritax/releases). It needs no administrator rights. The installer is not signed, so Windows may warn about an unknown publisher.
+
+When there is a newer version, a button at the top of the app leads to "Over", where you install it. Your database stays where it is when you update or uninstall.
+
 ## Your data
 
-Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. Two services are asked for data, and nothing else leaves your computer:
+Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. Three services are asked for data, and nothing else leaves your computer:
 
 - "Koersen bijwerken" sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices and share splits.
 - When a dollar transaction has no exchange rate, the app sends its date to the European Central Bank to get the rate. This also happens at the start of the app, while you fill in the form and while you check a bank file.
+- At its start, the installed app asks GitHub whether there is a newer version. It sends nothing about you or your portfolio, and downloads an update only when you click for it.
 
 This repository is public. Never commit a database or a real `transacties.json`; both are in `.gitignore`, and all sample data is invented.
 
@@ -75,6 +82,14 @@ To check whether an old `transacties.json` imports cleanly, without storing or p
 ```
 cargo run -p meritax-store --example check_import -- path\to\transacties.json
 ```
+
+## Release
+
+Raise `version` in `Cargo.toml` and merge that into `main`. The Windows workflow tests the installer and an update, and publishes a [GitHub release](https://github.com/jonasbo/meritax/releases) if that version has none yet. Installed apps find it at their next start.
+
+[Velopack](https://velopack.io) makes the installer and the update package. Its package ID is `MeritaxApp` and must not become `meritax`: Velopack installs into `%LOCALAPPDATA%\<package ID>` and empties that folder when it installs or uninstalls, and `%LOCALAPPDATA%\meritax` holds the database.
+
+## Code
 
 | Crate | Job |
 | --- | --- |

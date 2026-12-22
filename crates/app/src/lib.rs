@@ -13,6 +13,7 @@ pub mod csv;
 pub mod errors;
 pub mod form;
 pub mod format;
+pub mod update;
 pub mod view;
 
 pub use ui::*;

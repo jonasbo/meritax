@@ -9,12 +9,12 @@ import { SimulateScreen, SimData } from "simulate.slint";
 import { MixScreen, MixData } from "mix.slint";
 import { OutlookScreen, OutlookData } from "outlook.slint";
 import { PlanScreen, PlanData } from "plan.slint";
-import { AboutScreen, AboutData } from "about.slint";
+import { AboutScreen, AboutData, UpdateData } from "about.slint";
 import { AdminScreen, AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, YearForm } from "admin.slint";
 import { Palette, AboutSlint } from "std-widgets.slint";
 
 export {
-    Ui, GrowthData, PortfolioData, StartData, TxData, FormData, TaxData, SimData, PlanData, AboutData,
+    Ui, GrowthData, PortfolioData, StartData, TxData, FormData, TaxData, SimData, PlanData, AboutData, UpdateData,
     AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, YearForm, MixData, OutlookData, BankData
 }
 
@@ -136,6 +136,10 @@ component TopBar inherits Rectangle {
                 overflow: elide;
                 min-width: 0px;
                 horizontal-stretch: 4;
+            }
+            if UpdateData.version != "" && AppData.screen != 5: Button {
+                text: "Update " + UpdateData.version + " beschikbaar";
+                clicked => { AppData.show(5); }
             }
             Button {
                 primary: true;
