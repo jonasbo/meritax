@@ -4,7 +4,7 @@ mod admin;
 mod charts;
 mod convert;
 mod mix;
-mod plan;
+mod outlook;
 mod prices;
 mod screens;
 mod trades;
@@ -93,7 +93,7 @@ impl Controller {
         self.show_tax(&ui);
         self.show_simulation(&ui);
         self.show_mix(&ui);
-        self.show_plan(&ui);
+        self.show_outlook(&ui);
         self.show_admin(&ui);
         self.refresh_choices(&ui);
     }
@@ -181,7 +181,7 @@ impl App {
         });
         controller.bind(&window);
         controller.restore_deposit(&window);
-        controller.restore_plan(&window);
+        controller.restore_outlook(&window);
         controller.reload();
         Ok(App { window, controller })
     }

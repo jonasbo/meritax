@@ -16,7 +16,7 @@ const STEP: Decimal = Decimal::TWO;
 
 /// The fields as typed. An empty deposit or inflation counts as zero.
 #[derive(Debug, Clone, Default)]
-pub struct PlanInput {
+pub struct OutlookInput {
     pub monthly: String,
     pub yearly_return: String,
     pub years: String,
@@ -32,7 +32,7 @@ struct Assumptions {
     inflation: Decimal,
 }
 
-impl PlanInput {
+impl OutlookInput {
     fn parse(&self) -> Result<Assumptions, String> {
         let number = |label: &str, text: &str, limit: i64, below: i64| {
             let value = match text.trim() {
@@ -246,7 +246,7 @@ pub fn outlook(
     portfolio: &Portfolio,
     report: &Report,
     holdings: &[Holding],
-    input: &PlanInput,
+    input: &OutlookInput,
     today: NaiveDate,
 ) -> Result<Outlook, String> {
     let given = input.parse()?;
@@ -357,8 +357,8 @@ mod tests {
     use crate::view::fixtures::{self, day};
     use crate::view::portfolio::holdings;
 
-    fn input(monthly: &str, rate: &str, years: &str) -> PlanInput {
-        PlanInput {
+    fn input(monthly: &str, rate: &str, years: &str) -> OutlookInput {
+        OutlookInput {
             monthly: monthly.into(),
             yearly_return: rate.into(),
             years: years.into(),
@@ -366,7 +366,7 @@ mod tests {
         }
     }
 
-    fn show(input: &PlanInput) -> Result<Outlook, String> {
+    fn show(input: &OutlookInput) -> Result<Outlook, String> {
         let (portfolio, report) = fixtures::data();
         let quotes = fixtures::quotes();
         let holdings = holdings(&portfolio, &report, &quotes);

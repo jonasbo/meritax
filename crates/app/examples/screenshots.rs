@@ -460,7 +460,7 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
             "toekomst",
             vec![step(|w| {
                 show(w, 7);
-                let plan = w.global::<PlanData>();
+                let plan = w.global::<OutlookData>();
                 plan.set_monthly("500".into());
                 plan.invoke_edited();
                 check("projection", plan.get_has_result());

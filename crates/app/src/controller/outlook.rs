@@ -6,19 +6,19 @@ use std::rc::Rc;
 use slint::{ComponentHandle, SharedString};
 
 use super::{Controller, convert, today};
-use crate::view::plan::{PlanInput, outlook};
+use crate::view::outlook::{OutlookInput, outlook};
 use crate::view::portfolio;
-use crate::{MainWindow, PlanData};
+use crate::{MainWindow, OutlookData};
 
-const MONTHLY: &str = "plan.monthly";
-const RETURN: &str = "plan.return";
-const YEARS: &str = "plan.years";
-const INFLATION: &str = "plan.inflation";
+const MONTHLY: &str = "outlook.monthly";
+const RETURN: &str = "outlook.return";
+const YEARS: &str = "outlook.years";
+const INFLATION: &str = "outlook.inflation";
 
 impl Controller {
     /// Fills in the assumptions of last time.
-    pub(super) fn restore_plan(&self, ui: &MainWindow) {
-        let view = ui.global::<PlanData>();
+    pub(super) fn restore_outlook(&self, ui: &MainWindow) {
+        let view = ui.global::<OutlookData>();
         let state = self.state();
         let saved = |key, default: &str| -> SharedString {
             let value = state.store.setting(key).ok().flatten();
@@ -30,11 +30,11 @@ impl Controller {
         view.set_inflation(saved(INFLATION, "2"));
     }
 
-    pub(super) fn show_plan(&self, ui: &MainWindow) {
+    pub(super) fn show_outlook(&self, ui: &MainWindow) {
         let state = self.state();
         let data = &state.data;
-        let view = ui.global::<PlanData>();
-        let input = PlanInput {
+        let view = ui.global::<OutlookData>();
+        let input = OutlookInput {
             monthly: view.get_monthly().into(),
             yearly_return: view.get_yearly_return().into(),
             years: view.get_years().into(),
@@ -58,9 +58,9 @@ impl Controller {
         view.set_note(shown.note.into());
     }
 
-    fn plan_edited(&self) {
+    fn outlook_edited(&self) {
         let Some(ui) = self.window() else { return };
-        let view = ui.global::<PlanData>();
+        let view = ui.global::<OutlookData>();
         {
             let store = &mut self.state().store;
             for (key, value) in [
@@ -73,11 +73,12 @@ impl Controller {
                 let _ = store.save_setting(key, &value);
             }
         }
-        self.show_plan(&ui);
+        self.show_outlook(&ui);
     }
 
-    pub(super) fn bind_plan(self: &Rc<Self>, ui: &MainWindow) {
+    pub(super) fn bind_outlook(self: &Rc<Self>, ui: &MainWindow) {
         let c = self.clone();
-        ui.global::<PlanData>().on_edited(move || c.plan_edited());
+        ui.global::<OutlookData>()
+            .on_edited(move || c.outlook_edited());
     }
 }

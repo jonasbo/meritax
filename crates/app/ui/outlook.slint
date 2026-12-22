@@ -4,7 +4,7 @@ import { Table, TableData } from "table.slint";
 import { GrowthChart, GrowthPlot, LegendKey } from "charts.slint";
 import { KpiData } from "portfolio.slint";
 
-export global PlanData {
+export global OutlookData {
     in-out property <string> monthly;
     in-out property <string> yearly-return;
     in-out property <string> years;
@@ -32,32 +32,32 @@ component AssumptionsCard inherits Card {
             TextField {
                 label: "Inleg per maand (EUR)";
                 placeholder: "bv. 250";
-                text <=> PlanData.monthly;
-                edited => { PlanData.edited(); }
+                text <=> OutlookData.monthly;
+                edited => { OutlookData.edited(); }
             }
             TextField {
                 label: "Rendement per jaar, na fondskosten (%)";
-                text <=> PlanData.yearly-return;
-                edited => { PlanData.edited(); }
+                text <=> OutlookData.yearly-return;
+                edited => { OutlookData.edited(); }
             }
             TextField {
                 label: "Aantal jaren";
-                text <=> PlanData.years;
-                edited => { PlanData.edited(); }
+                text <=> OutlookData.years;
+                edited => { OutlookData.edited(); }
             }
             TextField {
                 label: "Inflatie per jaar (%)";
-                text <=> PlanData.inflation;
-                edited => { PlanData.edited(); }
+                text <=> OutlookData.inflation;
+                edited => { OutlookData.edited(); }
             }
         }
-        if PlanData.error != "": ErrorText { text: PlanData.error; }
+        if OutlookData.error != "": ErrorText { text: OutlookData.error; }
     }
 }
 
-component PlanChart inherits Card {
+component OutlookChart inherits Card {
     title: "Verwachte groei";
-    note: PlanData.chart.since;
+    note: OutlookData.chart.since;
     VerticalLayout {
         padding: 16px;
         padding-top: 10px;
@@ -66,8 +66,8 @@ component PlanChart inherits Card {
             vertical-stretch: 1;
             min-height: 220px;
             name: "Verwachte groei na belasting";
-            chart: PlanData.chart;
-            hovered <=> PlanData.hovered;
+            chart: OutlookData.chart;
+            hovered <=> OutlookData.hovered;
             value-label: "Na belasting";
             invested-label: "Begin en inleg";
             gain-label: "Groei na belasting";
@@ -83,23 +83,23 @@ component PlanChart inherits Card {
 
 component ScenarioCard inherits Card {
     title: "Als het rendement anders uitvalt";
-    Table { data: PlanData.scenarios; }
+    Table { data: OutlookData.scenarios; }
 }
 
 component YearCard inherits Card {
     title: "Verloop";
-    Table { data: PlanData.table; }
+    Table { data: OutlookData.table; }
 }
 
-export component PlanScreen inherits Page {
+export component OutlookScreen inherits Page {
     in property <string> error;
     property <length> gap: 16px;
     property <length> column: (root.inner - root.gap) / 2;
     if root.error != "": ErrorBanner { text: root.error; }
     AssumptionsCard { }
-    if PlanData.has-result: HorizontalLayout {
+    if OutlookData.has-result: HorizontalLayout {
         spacing: root.gap;
-        for kpi in PlanData.kpis: Kpi {
+        for kpi in OutlookData.kpis: Kpi {
             label: kpi.label;
             value: kpi.value;
             sub: kpi.sub;
@@ -107,8 +107,8 @@ export component PlanScreen inherits Page {
             preferred-width: 0px;
         }
     }
-    if PlanData.has-result: PlanChart { height: max(370px, root.visible-height * 0.4); }
-    if PlanData.has-result && root.wide: HorizontalLayout {
+    if OutlookData.has-result: OutlookChart { height: max(370px, root.visible-height * 0.4); }
+    if OutlookData.has-result && root.wide: HorizontalLayout {
         spacing: root.gap;
         VerticalLayout {
             width: root.column;
@@ -121,7 +121,7 @@ export component PlanScreen inherits Page {
             YearCard { }
         }
     }
-    if PlanData.has-result && !root.wide: ScenarioCard { }
-    if PlanData.has-result && !root.wide: YearCard { }
-    if PlanData.has-result: Muted { text: PlanData.note; wrap: word-wrap; }
+    if OutlookData.has-result && !root.wide: ScenarioCard { }
+    if OutlookData.has-result && !root.wide: YearCard { }
+    if OutlookData.has-result: Muted { text: OutlookData.note; wrap: word-wrap; }
 }

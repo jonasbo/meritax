@@ -6,14 +6,14 @@ import { TransactionsScreen, TxData, FormData } from "transactions.slint";
 import { TaxScreen, TaxData } from "tax.slint";
 import { SimulateScreen, SimData } from "simulate.slint";
 import { MixScreen, MixData } from "mix.slint";
-import { PlanScreen, PlanData } from "plan.slint";
+import { OutlookScreen, OutlookData } from "outlook.slint";
 import { AboutScreen, AboutData } from "about.slint";
 import { AdminScreen, AdminData, PersonForm, AccountForm, EtfForm, PriceForm, YearForm } from "admin.slint";
 import { Palette, AboutSlint } from "std-widgets.slint";
 
 export {
     Ui, GrowthData, PortfolioData, StartData, TxData, FormData, TaxData, SimData, AboutData,
-    AdminData, PersonForm, AccountForm, EtfForm, PriceForm, YearForm, MixData, PlanData
+    AdminData, PersonForm, AccountForm, EtfForm, PriceForm, YearForm, MixData, OutlookData
 }
 
 export global AppData {
@@ -217,7 +217,7 @@ export component MainWindow inherits Window {
             if AppData.screen == 4: AdminScreen { error: AppData.error; }
             if AppData.screen == 5: AboutScreen { }
             if AppData.screen == 6: MixScreen { error: AppData.error; }
-            if AppData.screen == 7: PlanScreen { error: AppData.error; }
+            if AppData.screen == 7: OutlookScreen { error: AppData.error; }
         }
     }
     if AppData.confirm-text != "": ConfirmDelete { }
