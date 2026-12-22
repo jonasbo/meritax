@@ -1,11 +1,11 @@
 //! Share splits: how units and prices from before a split compare to those after it.
 
-use chrono::{Datelike, NaiveDate};
+use chrono::{Days, NaiveDate};
 use rust_decimal::{Decimal, RoundingStrategy};
 
 use crate::ledger::FIRST_TAX_YEAR;
 use crate::validate::MAX_INPUT;
-use crate::{InstrumentId, Portfolio};
+use crate::{InstrumentId, Portfolio, Side};
 
 /// Units after a reverse split are kept to as many decimals as the app shows, so that the
 /// amount on screen can be sold exactly.
@@ -78,15 +78,26 @@ impl Portfolio {
             })
     }
 
-    /// True if there are trades or opening positions in units from before the split.
-    pub fn split_changes_units(&self, instrument_id: InstrumentId, date: NaiveDate) -> bool {
-        self.trades
+    /// The units held over all accounts just before the splits of `date`, as recorded.
+    pub fn units_before(&self, instrument_id: InstrumentId, date: NaiveDate) -> Decimal {
+        let eve = date - Days::new(1);
+        let now = |quantity, day| {
+            let splits = self.split_factor(instrument_id, day, Some(eve));
+            splits.units(quantity).unwrap_or(quantity)
+        };
+        let trades = self
+            .trades
             .iter()
-            .any(|t| t.instrument_id == instrument_id && t.trade_date < date)
-            || (date.year() >= FIRST_TAX_YEAR
-                && self
-                    .openings
-                    .iter()
-                    .any(|o| o.instrument_id == instrument_id))
+            .filter(|t| t.instrument_id == instrument_id && t.trade_date < date)
+            .map(|t| match t.side {
+                Side::Buy => now(t.quantity, t.trade_date),
+                Side::Sell => -now(t.quantity, t.trade_date),
+            });
+        let openings = self
+            .openings
+            .iter()
+            .filter(|o| o.instrument_id == instrument_id && date > end_of_2025())
+            .map(|o| now(o.quantity, end_of_2025()));
+        trades.chain(openings).sum()
     }
 }

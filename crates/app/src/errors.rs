@@ -162,9 +162,11 @@ fn price_reason(error: &PriceError) -> String {
         | PriceError::NoTime
         | PriceError::NoCurrency => format!("geen bruikbare koers ontvangen ({error})"),
         PriceError::Currency(currency) => {
-            format!("munt {currency} wordt niet ondersteund (enkel EUR en USD)")
+            format!("munt {currency} wordt niet ondersteund (enkel EUR, USD en GBP)")
         }
-        PriceError::Rate(e) => format!("geen wisselkoers USD/EUR: {}", price_reason(e)),
+        PriceError::Rate(currency, e) => {
+            format!("geen wisselkoers {currency}/EUR: {}", price_reason(e))
+        }
         PriceError::OutOfRange => "de koers valt buiten het bereik".into(),
     }
 }

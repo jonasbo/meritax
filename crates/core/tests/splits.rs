@@ -111,6 +111,21 @@ fn growth_does_not_jump_at_a_split() {
 }
 
 #[test]
+fn units_before_a_split_count_what_was_held_the_day_before() {
+    let mut book = Book::new();
+    book.opening(dec!(2), None);
+    book.buy("2026-03-02", dec!(10), dec!(100));
+    book.sell("2026-03-05", dec!(3), dec!(100));
+    split(&mut book, "2026-04-01", dec!(4), dec!(1));
+    book.buy("2026-06-01", dec!(7), dec!(25));
+    let before = |day| book.0.units_before(FUND, date(day));
+    assert_eq!(before("2026-06-01"), dec!(36));
+    // neither the split of that day nor an opening from after it counts
+    assert_eq!(before("2026-04-01"), dec!(9));
+    assert_eq!(before("2025-06-02"), dec!(0));
+}
+
+#[test]
 fn impossible_splits_are_errors() {
     let refused = |splits: &[(&str, Decimal, Decimal)]| {
         let mut book = Book::new();

@@ -13,7 +13,7 @@ use crate::admin::{self, AccountInput, EtfInput, YearInput, percent_field};
 use crate::view::{self, admin as lists, instrument_name, mix, splits};
 use crate::{
     AccountForm, AdminData, AppData, EtfForm, MainWindow, PersonForm, PriceForm, SplitField,
-    SplitForm, StartData, YearForm, errors, format,
+    SplitForm, SplitQuestion, StartData, YearForm, errors, format,
 };
 
 /// The screen's number in the top bar.
@@ -465,6 +465,36 @@ impl Controller {
         }
     }
 
+    /// Shows the question about a reported split, whatever brought that split.
+    pub(super) fn show_split_question(&self, ui: &MainWindow) {
+        let question = {
+            let state = self.state();
+            splits::question(&state.data.portfolio, &state.data.splits)
+        };
+        let view = ui.global::<SplitQuestion>();
+        view.set_error("".into());
+        view.set_open(question.is_some());
+        if let Some(question) = question {
+            view.set_split(question.id as i32);
+            view.set_text(question.text.into());
+            view.set_now(question.now.into());
+            view.set_converted(question.converted.into());
+        }
+    }
+
+    pub(super) fn answer_split(&self, id: i64, applied: bool) {
+        let Some(ui) = self.window() else { return };
+        let stored = {
+            let state = self.state();
+            state.data.splits.iter().find(|s| s.id == id).cloned()
+        };
+        let Some(stored) = stored else { return };
+        let result = self.store_change(|store| store.update_split(id, &stored.split, applied));
+        if let Err(message) = result {
+            ui.global::<SplitQuestion>().set_error(message.into());
+        }
+    }
+
     pub(super) fn remove_split(&self) {
         let Some(ui) = self.window() else { return };
         let form = ui.global::<SplitForm>();
@@ -605,6 +635,8 @@ impl Controller {
         bind!(AdminData, on_add_split, |c| c.open_split(None));
         bind!(AdminData, on_edit_split, |c, id| c
             .open_split(Some(id.into())));
+        bind!(SplitQuestion, on_answer, |c, id, applied| c
+            .answer_split(id.into(), applied));
         bind!(SplitForm, on_save, |c| c.save_split());
         bind!(SplitForm, on_remove, |c| c.remove_split());
         bind!(SplitForm, on_cancel, |c| c

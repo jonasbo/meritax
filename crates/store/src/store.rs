@@ -41,6 +41,8 @@ pub struct StoredSplit {
     pub source: String,
     /// False if the recorded units already are the new ones.
     pub applied: bool,
+    /// False for a reported split until the user chooses whether it applies.
+    pub answered: bool,
 }
 
 const YAHOO: &str = "yahoo";
@@ -230,17 +232,17 @@ impl Store {
     pub fn add_split(&mut self, split: &Split) -> Result<()> {
         self.validated(|tx| {
             free_split_day(tx, split, None)?;
-            insert_split(tx, split, "manual", true).map(drop)
+            insert_split(tx, split, "manual", true, true)
         })
     }
 
-    /// Replaces the split with the same id. Its source stays.
+    /// Replaces the split with the same id, and settles whether it applies. Its source stays.
     pub fn update_split(&mut self, id: i64, split: &Split, applied: bool) -> Result<()> {
         self.validated(|tx| {
             free_split_day(tx, split, Some(id))?;
             let changed = tx.execute(
                 "UPDATE share_split SET instrument_id = ?2, date = ?3, new_units = ?4,
-                     old_units = ?5, applied = ?6
+                     old_units = ?5, applied = ?6, answered = 1
                  WHERE id = ?1",
                 params![
                     id,
@@ -263,12 +265,11 @@ impl Store {
     }
 
     /// Saves everything a refresh brought, in one transaction, as closes and splits belong
-    /// together. Returns the splits that are new and change recorded units.
-    pub fn save_refresh(&mut self, refresh: &PriceRefresh) -> Result<Vec<StoredSplit>> {
-        let mut news = Vec::new();
+    /// together. A split that is new does not apply until `update_split` says so.
+    pub fn save_refresh(&mut self, refresh: &PriceRefresh) -> Result<()> {
         self.validated(|tx| {
             for split in &refresh.splits {
-                news.extend(save_reported_split(tx, split)?);
+                save_reported_split(tx, split)?;
             }
             for quote in &refresh.quotes {
                 insert_quote(tx, quote)?;
@@ -278,8 +279,7 @@ impl Store {
                 insert_fx_rate(tx, Currency::Usd, *date, *rate, ECB)?;
             }
             Ok(())
-        })?;
-        Ok(news)
+        })
     }
 
     pub fn allocations(&self) -> Result<Vec<Allocation>> {
@@ -863,6 +863,7 @@ fn load_splits(conn: &Connection) -> Result<Vec<StoredSplit>> {
                 },
                 source: r.get("source")?,
                 applied: r.get("applied")?,
+                answered: r.get("answered")?,
             })
         },
     )
@@ -889,10 +890,17 @@ fn free_split_day(conn: &Connection, split: &Split, own: Option<i64>) -> Result<
     Ok(())
 }
 
-fn insert_split(conn: &Connection, split: &Split, source: &str, applied: bool) -> Result<i64> {
+fn insert_split(
+    conn: &Connection,
+    split: &Split,
+    source: &str,
+    applied: bool,
+    answered: bool,
+) -> Result<()> {
     conn.execute(
-        "INSERT INTO share_split (instrument_id, date, new_units, old_units, source, applied)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO share_split
+             (instrument_id, date, new_units, old_units, source, applied, answered)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             split.instrument_id,
             Day(split.date),
@@ -900,15 +908,15 @@ fn insert_split(conn: &Connection, split: &Split, source: &str, applied: bool) -
             Dec(split.old_units),
             source,
             applied,
+            answered,
         ],
     )?;
-    Ok(conn.last_insert_rowid())
+    Ok(())
 }
 
 /// Saves a split that Yahoo reports. One that was known keeps its choice whether it applies;
-/// a new one applies, unless the recorded sales then no longer fit.
-/// Returns the split if it is new and there are units from before it.
-fn save_reported_split(conn: &Connection, split: &Split) -> Result<Option<StoredSplit>> {
+/// a new one waits for that choice, as the recorded units may already be the new ones.
+fn save_reported_split(conn: &Connection, split: &Split) -> Result<()> {
     let known = load_splits(conn)?.into_iter().find(|s| {
         let days = (s.split.date - split.date).num_days().abs();
         s.split.instrument_id == split.instrument_id
@@ -918,7 +926,7 @@ fn save_reported_split(conn: &Connection, split: &Split) -> Result<Option<Stored
     });
     if let Some(known) = &known {
         if known.split == *split && known.source == YAHOO {
-            return Ok(None);
+            return Ok(());
         }
         conn.execute("DELETE FROM share_split WHERE id = ?1", [known.id])?;
     }
@@ -927,20 +935,18 @@ fn save_reported_split(conn: &Connection, split: &Split) -> Result<Option<Stored
         "DELETE FROM price_history WHERE instrument_id = ?1",
         [split.instrument_id],
     )?;
-    let mut applied = known.as_ref().is_none_or(|k| k.applied);
-    let id = insert_split(conn, split, YAHOO, applied)?;
-    let portfolio = load_portfolio(conn)?;
-    if applied && check(&portfolio).is_err() {
-        applied = false;
-        conn.execute("UPDATE share_split SET applied = 0 WHERE id = ?1", [id])?;
+    let applied = known.as_ref().is_some_and(|k| k.applied);
+    let answered = known.as_ref().is_some_and(|k| k.answered);
+    insert_split(conn, split, YAHOO, applied, answered)?;
+    if applied && check(&load_portfolio(conn)?).is_err() {
+        // another day or ratio than was chosen for, so the choice is open again
+        conn.execute(
+            "UPDATE share_split SET applied = 0, answered = 0
+             WHERE instrument_id = ?1 AND date = ?2",
+            params![split.instrument_id, Day(split.date)],
+        )?;
     }
-    let matters = portfolio.split_changes_units(split.instrument_id, split.date);
-    Ok((known.is_none() && matters).then(|| StoredSplit {
-        id,
-        split: split.clone(),
-        source: YAHOO.into(),
-        applied,
-    }))
+    Ok(())
 }
 
 fn load_accounts(conn: &Connection) -> Result<Vec<Account>> {

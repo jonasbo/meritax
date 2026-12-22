@@ -5,7 +5,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::{Result, StoreError};
 
 /// Entry `n` upgrades version `n` to `n + 1`. Never edit a released entry.
-pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5];
+pub(crate) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6];
 
 const V1: &str = "
 CREATE TABLE person (
@@ -139,6 +139,12 @@ CREATE TABLE share_split (
     applied INTEGER NOT NULL CHECK (applied IN (0, 1)),
     UNIQUE (instrument_id, date)
 ) STRICT;
+";
+
+/// Whether the user has said if a reported split applies. Until then it does not.
+const V6: &str = "
+ALTER TABLE share_split
+    ADD COLUMN answered INTEGER NOT NULL DEFAULT 1 CHECK (answered IN (0, 1));
 ";
 
 /// What a database needs before it can be used.

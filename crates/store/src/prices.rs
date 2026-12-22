@@ -57,8 +57,8 @@ pub enum PriceError {
     NoCurrency,
     #[error("unsupported currency {0}")]
     Currency(String),
-    #[error("no exchange rate: {0}")]
-    Rate(Box<PriceError>),
+    #[error("no exchange rate for {0}: {1}")]
+    Rate(&'static str, Box<PriceError>),
     #[error("price out of range")]
     OutOfRange,
 }
@@ -144,28 +144,28 @@ fn refresh(
             .and_then(|body| parse_chart(&body))
     };
     let mut result = PriceRefresh::default();
-    let mut dollar: Option<std::result::Result<Market, PriceError>> = None;
+    let mut rates: HashMap<&str, std::result::Result<Market, PriceError>> = HashMap::new();
     for instrument in instruments {
         let Some(ticker) = instrument.ticker.as_deref() else {
             continue;
         };
         let quote = fetch(ticker).and_then(|market| {
-            let (price, closes) = match market.currency.as_str() {
-                "EUR" => (market.price, market.closes),
-                "USD" => {
-                    let fx = dollar
-                        .get_or_insert_with(|| {
-                            fetch("EURUSD=X").map_err(|e| PriceError::Rate(Box::new(e)))
-                        })
-                        .as_ref()
-                        .map_err(Clone::clone)?;
-                    let price = market
-                        .price
-                        .checked_div(fx.price)
-                        .ok_or(PriceError::OutOfRange)?;
-                    (price, in_euro(&market.closes, &fx.closes))
-                }
-                other => return Err(PriceError::Currency(other.to_owned())),
+            let (price, closes) = if market.currency == "EUR" {
+                (market.price, market.closes)
+            } else {
+                let (currency, parts) = main_currency(&market.currency)
+                    .ok_or_else(|| PriceError::Currency(market.currency.clone()))?;
+                let fx = rates
+                    .entry(currency)
+                    .or_insert_with(|| {
+                        fetch(&format!("EUR{currency}=X"))
+                            .map_err(|e| PriceError::Rate(currency, Box::new(e)))
+                    })
+                    .as_ref()
+                    .map_err(Clone::clone)?;
+                let price =
+                    converted(market.price, fx.price, parts).ok_or(PriceError::OutOfRange)?;
+                (price, in_euro(&market.closes, &fx.closes, parts))
             };
             result
                 .closes
@@ -202,15 +202,31 @@ fn rounded(price: Decimal) -> Decimal {
     price.round_dp_with_strategy(4, RoundingStrategy::MidpointAwayFromZero)
 }
 
-/// Dollar closes at the rate of their own day. Days without a recent rate are dropped.
-fn in_euro(closes: &Closes, rates: &Closes) -> Closes {
+/// The currency to look up a rate for, and how many of the quoted unit go into one of it.
+/// London quotes many funds in pence, which Yahoo writes as `GBp`.
+fn main_currency(quoted: &str) -> Option<(&'static str, Decimal)> {
+    match quoted {
+        "USD" => Some(("USD", Decimal::ONE)),
+        "GBP" => Some(("GBP", Decimal::ONE)),
+        "GBp" | "GBX" => Some(("GBP", Decimal::ONE_HUNDRED)),
+        _ => None,
+    }
+}
+
+/// `rate` is in the main currency per euro.
+fn converted(price: Decimal, rate: Decimal, parts: Decimal) -> Option<Decimal> {
+    price.checked_div(rate.checked_mul(parts)?)
+}
+
+/// Closes at the rate of their own day. Days without a recent rate are dropped.
+fn in_euro(closes: &Closes, rates: &Closes, parts: Decimal) -> Closes {
     closes
         .iter()
         .filter_map(|(date, price)| {
             let (_, rate) = rates
                 .range(*date - Days::new(RATE_DAYS)..=*date)
                 .next_back()?;
-            Some((*date, price.checked_div(*rate)?))
+            Some((*date, converted(*price, *rate, parts)?))
         })
         .collect()
 }

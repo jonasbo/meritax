@@ -99,6 +99,7 @@ impl Controller {
         let error = self.state().read().err();
         ui.global::<AppData>()
             .set_error(error.unwrap_or_default().into());
+        self.show_split_question(&ui);
         self.show_portfolio(&ui);
         self.show_transactions(&ui);
         self.show_tax(&ui);

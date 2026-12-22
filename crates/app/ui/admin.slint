@@ -93,6 +93,17 @@ export global PriceForm {
 }
 
 // Every old-units became new-units on this date.
+/// A split that Yahoo reported and that waits for an answer.
+export global SplitQuestion {
+    in-out property <bool> open;
+    in-out property <int> split;
+    in-out property <string> text;
+    in-out property <string> now;
+    in-out property <string> converted;
+    in-out property <string> error;
+    callback answer(int, bool);
+}
+
 export global SplitForm {
     in-out property <bool> open;
     in-out property <bool> editing;
@@ -565,7 +576,7 @@ component SplitEditor inherits FormBox {
 
 component SplitCard inherits Card {
     title: "Splitsingen";
-    note: "\"Koersen bijwerken\" vindt ze meestal zelf";
+    note: "\"Koersen bijwerken\" vindt ze meestal en vraagt of ze gelden";
     ListHeader {
         title: "Aandelensplitsingen per ETF";
         add-text: "+ Splitsing";
