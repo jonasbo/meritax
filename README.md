@@ -89,6 +89,10 @@ Raise `version` in `Cargo.toml` and merge that into `main`. The Windows workflow
 
 [Velopack](https://velopack.io) makes the installer and the update package. Its package ID is `MeritaxApp` and must not become `meritax`: Velopack installs into `%LOCALAPPDATA%\<package ID>` and empties that folder when it installs or uninstalls, and `%LOCALAPPDATA%\meritax` holds the database.
 
+## Icon
+
+`crates/app/icon/icon.svg` is the design. `icon-small.svg` is a simpler version with thicker lines, for the window and for sizes up to 40 pixels. `icon.ico` holds both, from 16 to 256 pixels, for the program and the installer. Make it again when you change a drawing.
+
 ## Code
 
 | Crate | Job |

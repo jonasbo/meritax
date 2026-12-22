@@ -195,6 +195,7 @@ component ConfirmDelete inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "meritax";
+    icon: @image-url("../icon/icon-small.svg");
     preferred-width: 1600px;
     preferred-height: 900px;
     min-width: 900px;
@@ -234,6 +235,7 @@ export component MainWindow inherits Window {
 export component ErrorWindow inherits Window {
     in property <string> message;
     title: "meritax";
+    icon: @image-url("../icon/icon-small.svg");
     preferred-width: 520px;
     preferred-height: 220px;
     background: Theme.bg;
