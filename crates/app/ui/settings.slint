@@ -1,0 +1,82 @@
+import { Muted, Card, TextField, ErrorText } from "widgets.slint";
+import { CheckBox } from "std-widgets.slint";
+
+export global SettingsData {
+    // whether this system has a tray icon and can start the app
+    in-out property <bool> tray;
+    in-out property <bool> automatic: true;
+    // in minutes
+    in-out property <string> interval;
+    in-out property <bool> close-to-tray: true;
+    in-out property <bool> startup;
+    in-out property <string> error;
+    callback refresh-edited();
+    callback close-edited();
+    callback startup-edited();
+}
+
+export component SettingsCard inherits Card {
+    title: "Instellingen";
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        CheckBox {
+            text: "koersen automatisch bijwerken, bij het starten en daarna om de zoveel minuten";
+            checked <=> SettingsData.automatic;
+            toggled => { SettingsData.refresh-edited(); }
+        }
+        HorizontalLayout {
+            alignment: start;
+            TextField {
+                label: "Aantal minuten (minstens 15)";
+                width: 220px;
+                enabled: SettingsData.automatic;
+                text <=> SettingsData.interval;
+                edited => { SettingsData.refresh-edited(); }
+            }
+        }
+        if SettingsData.tray: CheckBox {
+            text: "bij het sluiten verder werken in het systeemvak";
+            checked <=> SettingsData.close-to-tray;
+            toggled => { SettingsData.close-edited(); }
+        }
+        if SettingsData.tray: CheckBox {
+            text: "starten met Windows, in het systeemvak";
+            checked <=> SettingsData.startup;
+            toggled => { SettingsData.startup-edited(); }
+        }
+        if SettingsData.tray: Muted {
+            text: "Het pictogram in het systeemvak toont het dagresultaat in procent. Zie je het niet, dan staat het achter het pijltje naast de klok; sleep het naar de taakbalk om het altijd te zien.";
+            wrap: word-wrap;
+        }
+        if SettingsData.error != "": ErrorText { text: SettingsData.error; }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    in property <bool> has-result;
+    in property <image> result;
+    in property <string> hint;
+    callback open();
+    callback refresh-prices();
+    callback quit();
+    icon: has-result ? result : @image-url("../icon/icon-small.svg");
+    title: "meritax";
+    tooltip: hint;
+    clicked => { root.open(); }
+    Menu {
+        MenuItem {
+            title: "meritax openen";
+            activated => { root.open(); }
+        }
+        MenuItem {
+            title: "Koersen bijwerken";
+            activated => { root.refresh-prices(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Afsluiten";
+            activated => { root.quit(); }
+        }
+    }
+}

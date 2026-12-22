@@ -123,6 +123,35 @@ fn left_out(count: usize, reason: &str) -> String {
     }
 }
 
+/// How the value changed over the day of the newest quotes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DayResult {
+    pub date: NaiveDate,
+    pub gain_eur: Decimal,
+    /// 0.01 is one percent.
+    pub fraction: Decimal,
+    pub estimated: bool,
+}
+
+/// `days` is the daily series until today, and `priced` the day of the newest quote.
+pub fn day_result(days: &[DayValue], priced: Option<NaiveDate>) -> Option<DayResult> {
+    // With mostly old prices, a result of one day would be made up.
+    let recent = |d: &DayValue| d.stale_eur * Decimal::TEN <= d.value_eur;
+    let date = priced?;
+    let i = days.iter().position(|d| d.date == date)?;
+    let days = &days[i.checked_sub(1)?..=i];
+    if !days.iter().all(recent) {
+        return None;
+    }
+    let result = performance(days);
+    Some(DayResult {
+        date,
+        gain_eur: result.gain_eur,
+        fraction: result.returns.last().copied().unwrap_or_default(),
+        estimated: days.iter().any(|d| d.estimated),
+    })
+}
+
 /// The tiles above the charts. `days` is the daily series until today, and `priced` the day of
 /// the newest quote.
 pub fn kpis(
@@ -150,19 +179,9 @@ pub fn kpis(
         let total = result.returns.last().copied().unwrap_or_default();
         (result.gain_eur, total)
     };
-    // With mostly old prices, a result of one day would be made up.
-    let recent = |d: &DayValue| d.stale_eur * Decimal::TEN <= d.value_eur;
-    let day = priced
-        .and_then(|date| days.iter().position(|d| d.date == date))
-        .filter(|i| *i > 0 && recent(&days[i - 1]) && recent(&days[*i]))
-        .map(|i| (days[i].date, &days[i - 1..=i]));
     let year = in_period(days, THIS_YEAR);
-    let guess = |days: &[DayValue]| {
-        if days.iter().any(|d| d.estimated) {
-            " · deels geschat"
-        } else {
-            ""
-        }
+    let guess = |estimated: bool| {
+        if estimated { " · deels geschat" } else { "" }
     };
     vec![
         kpi(
@@ -177,16 +196,20 @@ pub fn kpis(
             ),
             Tone::Normal,
         ),
-        match day {
-            Some((date, days)) => {
-                let (gain, total) = result(days);
+        match day_result(days, priced) {
+            Some(day) => {
                 let sub = format!(
                     "{} op {}{}",
-                    signed_percent(total),
-                    format::date(date),
-                    guess(days)
+                    signed_percent(day.fraction),
+                    format::date(day.date),
+                    guess(day.estimated)
                 );
-                kpi("Dagresultaat", signed_eur(gain), sub, Tone::of(gain))
+                kpi(
+                    "Dagresultaat",
+                    signed_eur(day.gain_eur),
+                    sub,
+                    Tone::of(day.gain_eur),
+                )
             }
             None => kpi(
                 "Dagresultaat",
@@ -215,7 +238,11 @@ pub fn kpis(
             kpi(
                 "Rendement dit jaar",
                 signed_percent(total),
-                format!("{}{}", signed_eur(gain), guess(year)),
+                format!(
+                    "{}{}",
+                    signed_eur(gain),
+                    guess(year.iter().any(|d| d.estimated))
+                ),
                 Tone::of(total),
             )
         } else {

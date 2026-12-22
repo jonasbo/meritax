@@ -19,6 +19,7 @@ It is a calculation aid, not tax advice.
 - Plans the year end: which units to sell and buy back so that their gain uses up your exemption, what that costs, and how likely later tax must be for it to pay off.
 - Knows the stock exchange tax per ETF (0.12%, 0.35% or 1.32%), and marks it as estimated until you fill it in.
 - Exports the sales and yearly results as CSV.
+- Updates prices by itself and keeps running in the notification area, where its icon shows the day's result.
 
 Bond funds, crypto, options, insurance products and holdings of 20% or more are not supported. The tax rules follow published summaries of the law and of circular 2026/C/74, not the full text of the circular.
 
@@ -32,11 +33,17 @@ When there is a newer version, a button at the top of the app leads to "Over", w
 
 Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. Three services are asked for data, and nothing else leaves your computer:
 
-- "Koersen bijwerken" sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices and share splits.
+- Updating prices sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices and share splits. This happens at the start, then every 15 minutes, and when you click "Koersen bijwerken".
 - When a dollar transaction has no exchange rate, the app sends its date to the European Central Bank to get the rate. This also happens at the start of the app, while you fill in the form and while you check a bank file.
-- At its start, the installed app asks GitHub whether there is a newer version. It sends nothing about you or your portfolio, and downloads an update only when you click for it.
+- At its start and then once a day, the installed app asks GitHub whether there is a newer version. It sends nothing about you or your portfolio, and downloads an update only when you click for it.
 
 This repository is public. Never commit a database or a real `transacties.json`; both are in `.gitignore`, and all sample data is invented.
+
+## In the notification area
+
+Closing the window keeps meritax running in the notification area. Its icon shows the day's return in percent, green for a gain and red for a loss, and pointing at it shows the amount. Click the icon to open the window, or right-click it to update the prices or to quit. Windows may hide a new icon behind the arrow beside the clock; drag it to the taskbar to keep it in sight.
+
+Under "Beheer" you can change how often prices update (15 minutes at the least) or turn that off, let closing the window quit the app, and start meritax with Windows. Started that way, it shows only the icon.
 
 ## Importing a bank's file
 

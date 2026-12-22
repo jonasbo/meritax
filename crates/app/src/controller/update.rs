@@ -2,6 +2,7 @@
 
 use std::sync::mpsc;
 use std::thread;
+use std::time::Instant;
 
 use slint::ComponentHandle;
 use velopack::Error;
@@ -14,7 +15,7 @@ use crate::{MainWindow, UpdateData};
 pub(super) enum Outcome {
     Checked {
         result: Result<Option<Update>, Error>,
-        /// Whether the user asked. The check at the start only speaks up about an update.
+        /// Whether the user asked. The automatic check only speaks up about an update.
         asked: bool,
     },
     Downloaded(Result<(), Error>),
@@ -27,8 +28,10 @@ fn set_status(ui: &MainWindow, status: String, is_error: bool) {
 }
 
 impl Controller {
-    pub(super) fn check_updates_at_start(&self) {
+    /// Looks for an update without the user asking, so it only speaks up when there is one.
+    pub(super) fn check_updates_quietly(&self) {
         let Some(ui) = self.window() else { return };
+        self.state().schedule.update_check = Some(Instant::now());
         if update::is_installed() {
             ui.global::<UpdateData>().set_installed(true);
             self.look_for_update(false);

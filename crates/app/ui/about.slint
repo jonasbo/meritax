@@ -66,7 +66,7 @@ export component AboutScreen inherits Page {
                     ? "Deze versie is niet met het installatieprogramma geïnstalleerd en kan zichzelf niet bijwerken."
                     : UpdateData.version != ""
                     ? "Versie " + UpdateData.version + " is beschikbaar. meritax sluit om bij te werken en start daarna opnieuw. Je database blijft staan."
-                    : "meritax zoekt bij het starten naar een nieuwe versie op GitHub.";
+                    : "meritax zoekt bij het starten, en daarna elke dag, naar een nieuwe versie op GitHub.";
                 wrap: word-wrap;
             }
             if UpdateData.installed: HorizontalLayout {

@@ -405,5 +405,6 @@ impl Controller {
         bind!(crate::UpdateData, on_task_ready, |c| c.update_task_ready());
         self.bind_admin(ui);
         self.bind_bank(ui);
+        self.bind_settings(ui);
     }
 }

@@ -2,6 +2,7 @@
 
 use std::sync::mpsc;
 use std::thread;
+use std::time::Instant;
 
 use chrono::NaiveDate;
 use meritax_core::{Currency, Instrument};
@@ -40,6 +41,11 @@ fn form_date(ui: &MainWindow) -> Option<NaiveDate> {
 
 impl Controller {
     pub(super) fn refresh_prices(&self) {
+        let Some(ui) = self.window() else { return };
+        if ui.global::<AppData>().get_refreshing() {
+            return;
+        }
+        self.state().schedule.prices = Some(Instant::now());
         let (instruments, since, rates_since) = {
             let state = self.state();
             let data = &state.data;

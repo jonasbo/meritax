@@ -6,7 +6,7 @@ use chrono::Datelike;
 use meritax_core::{Side, Trade, what_if};
 use meritax_store::import_transacties;
 use rust_decimal::Decimal;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 use super::charts::show_growth;
 use super::{Controller, convert, today};
@@ -277,6 +277,14 @@ impl Controller {
         };
         let count = labels.len() as i32;
         let chosen = view.get_position();
+        // prices also update on their own, which must not undo what is being filled in
+        let chosen_label = |labels: &[String]| {
+            let i = usize::try_from(chosen).ok()?;
+            labels.get(i).cloned()
+        };
+        let old: Vec<String> = view.get_positions().iter().map(String::from).collect();
+        let keep = !view.get_quantity().trim().is_empty()
+            && chosen_label(&old).is_some_and(|old| chosen_label(&labels) == Some(old));
         view.set_positions(convert::strings(labels));
         view.set_position(if (0..count).contains(&chosen) {
             chosen
@@ -286,7 +294,13 @@ impl Controller {
         if view.get_date().is_empty() {
             view.set_date(format::date(today()).into());
         }
-        self.position_chosen();
+        let price = self.show_hint(&view);
+        if !keep {
+            view.invoke_edited();
+            view.set_price(price.into());
+        } else if view.get_has_result() {
+            self.simulate();
+        }
     }
 
     /// Shows the units held and fills in the latest quote.
@@ -294,25 +308,25 @@ impl Controller {
         let Some(ui) = self.window() else { return };
         let view = ui.global::<SimData>();
         view.invoke_edited();
+        let price = self.show_hint(&view);
+        view.set_price(price.into());
+    }
+
+    /// Shows the units held, and returns the latest quote for the price field.
+    fn show_hint(&self, view: &SimData) -> String {
         let state = self.state();
         let chosen = usize::try_from(view.get_position())
             .ok()
             .and_then(|i| state.data.report.positions.get(i));
         let Some(position) = chosen else {
             view.set_hint("Geen open posities om te verkopen.".into());
-            return;
+            return String::new();
         };
         let quote = state
             .data
             .quotes
             .iter()
             .find(|q| q.instrument_id == position.instrument_id);
-        view.set_price(
-            quote
-                .map(|q| format::plain(q.price_eur))
-                .unwrap_or_default()
-                .into(),
-        );
         let price = quote.map_or_else(
             || "nog geen koers bekend".into(),
             |q| format!("laatste koers van {}", format::date_time(q.at)),
@@ -324,6 +338,9 @@ impl Controller {
             )
             .into(),
         );
+        quote
+            .map(|q| format::plain(q.price_eur))
+            .unwrap_or_default()
     }
 
     pub(super) fn simulate(&self) {

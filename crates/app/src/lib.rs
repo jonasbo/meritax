@@ -7,12 +7,14 @@ mod ui {
 }
 
 pub mod admin;
+pub mod badge;
 pub mod bank;
 pub mod controller;
 pub mod csv;
 pub mod errors;
 pub mod form;
 pub mod format;
+pub mod platform;
 pub mod update;
 pub mod view;
 
