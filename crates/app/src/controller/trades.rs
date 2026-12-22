@@ -3,15 +3,14 @@
 use std::rc::Rc;
 
 use meritax_core::{Currency, Portfolio, Side, Trade, TradeId};
-use rust_decimal::Decimal;
 use slint::ComponentHandle;
 
 use super::{Controller, State, convert, today};
-use crate::form::{self, Input};
+use crate::form::{self, FeeGuess, Input};
 use crate::view::{self, instrument_name};
 use crate::{
-    AppData, FormData, GrowthData, MainWindow, PortfolioData, SimData, TaxData, TxData, Ui, errors,
-    format,
+    AppData, FormData, GrowthData, MainWindow, PlanData, PortfolioData, SimData, TaxData, TxData,
+    Ui, errors, format,
 };
 
 /// The index of `id` in a choice list, or -1 for none.
@@ -109,8 +108,12 @@ fn blank_input(state: &State) -> Input {
     }
 }
 
-fn broker_fee(state: &State, input: &Input) -> Option<Decimal> {
-    form::broker_fee(&state.data.portfolio.trades, input.account_id?)
+fn fee_guess(state: &State, input: &Input) -> Option<FeeGuess> {
+    let portfolio = &state.data.portfolio;
+    Some(FeeGuess {
+        broker_eur: form::broker_fee(portfolio, input.account_id?)?,
+        exchange_tax: form::exchange_tax(portfolio, input.instrument_id?),
+    })
 }
 
 impl Controller {
@@ -133,16 +136,19 @@ impl Controller {
         let form = ui.global::<FormData>();
         let state = self.state();
         let input = read_input(&form, &state);
-        let amounts = form::amounts(&input, broker_fee(&state, &input), state.editing.is_none());
+        let guess = fee_guess(&state, &input);
+        let amounts = form::amounts(&input, guess, state.editing.is_none());
         let symbol = view::transactions::symbol(input.currency);
         let gross = amounts.gross.map_or_else(
             || format::DASH.into(),
             |g| format!("{symbol} {}", format::number(g, 2, 2)),
         );
-        let mark = if amounts.fees_estimated {
-            " (geschat: kosten van je vorige order + 0,12 % TOB)"
-        } else {
-            ""
+        let mark = match guess.filter(|_| amounts.fees_estimated) {
+            Some(guess) => format!(
+                " (geschat: kosten van je vorige order + {} TOB)",
+                view::exchange_tax_label(guess.exchange_tax)
+            ),
+            None => String::new(),
         };
         form.set_gross(gross.into());
         form.set_fees_summary(format!("{}{mark}", format::eur_or_dash(amounts.fees)).into());
@@ -252,7 +258,7 @@ impl Controller {
             form::to_trade(
                 &input,
                 id.unwrap_or_default(),
-                broker_fee(state, &input),
+                fee_guess(state, &input),
                 new,
             )
             .and_then(|trade| {
@@ -373,6 +379,8 @@ impl Controller {
 
         bind!(SimData, on_position_changed, |c| c.position_chosen());
         bind!(SimData, on_calculate, |c| c.simulate());
+
+        bind!(PlanData, on_calculate, |c| c.plan());
 
         bind!(crate::AboutData, on_backup, |c| c.backup());
         self.bind_admin(ui);

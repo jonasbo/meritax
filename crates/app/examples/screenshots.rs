@@ -99,6 +99,7 @@ fn add_demo_metals(path: &Path) -> Result<(), Box<dyn Error>> {
             category: String::new(),
             ter_pct: Some(Decimal::new(12, 2)),
             holds_bonds: false,
+            exchange_tax: None,
             close_2025: None,
         })?;
         store.add_trade(&Trade {
@@ -245,6 +246,26 @@ fn buy_and_price(w: &MainWindow) {
     );
 }
 
+/// A large purchase, so that the planner has a gain to propose.
+fn plan_year_end(w: &MainWindow) {
+    show(w, 1);
+    w.global::<TxData>().invoke_add();
+    let form = w.global::<FormData>();
+    form.set_account(0);
+    form.set_instrument(0);
+    form.invoke_instrument_changed();
+    form.set_quantity("1500".into());
+    form.set_price("110".into());
+    form.set_fees("200".into());
+    form.invoke_changed();
+    form.invoke_save();
+    check("add large purchase", !form.get_open());
+
+    show(w, 8);
+    let plan = w.global::<PlanData>();
+    check("plan has an order", plan.get_orders().rows.row_count() == 1);
+}
+
 /// A second person and an account they share, split half and half by the form itself.
 fn add_joint_account(w: &MainWindow) {
     let admin = w.global::<AdminData>();
@@ -377,6 +398,16 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
                 sim.invoke_position_changed();
                 sim.set_quantity("5".into());
                 sim.invoke_calculate();
+            })],
+        ),
+        (
+            "jaareinde",
+            vec![step(|w| {
+                show(w, 8);
+                let plan = w.global::<PlanData>();
+                plan.set_fee("1".into());
+                plan.invoke_calculate();
+                check("plan", plan.get_has_result() && plan.get_error().is_empty());
             })],
         ),
         (
@@ -564,6 +595,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "licht",
         vec![step(buy_and_price)],
     );
+    add(&empty, "leeg-jaareinde", "licht", vec![step(plan_year_end)]);
     let import: Step = Box::new(move |app| app.import(&sample));
     add(&app, "import", "donker", vec![import]);
     add(&app, "import", "licht", vec![scheme(false)]);

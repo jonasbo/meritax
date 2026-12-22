@@ -14,6 +14,8 @@ It is a calculation aid, not tax advice.
 - Shows what a sale would cost in tax before you make it.
 - Compares your mix of regions, emerging markets, gold and silver with a target, and suggests what to buy with your next deposit.
 - Projects the portfolio from a monthly deposit and an expected return, after tax and inflation.
+- Plans the year end: which units to sell and buy back so that their gain uses up your exemption, what that costs, and how likely later tax must be for it to pay off.
+- Knows the stock exchange tax per ETF (0.12%, 0.35% or 1.32%), and marks it as estimated until you fill it in.
 - Exports the sales and yearly results as CSV.
 
 Bond funds, crypto, options, insurance products and holdings of 20% or more are not supported. The tax rules follow published summaries of the law and of circular 2026/C/74, not the full text of the circular.
@@ -23,6 +25,12 @@ Bond funds, crypto, options, insurance products and holdings of 20% or more are 
 Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. "Koersen bijwerken" sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices, and nothing else leaves your computer.
 
 This repository is public. Never commit a database or a real `transacties.json`; both are in `.gitignore`, and all sample data is invented.
+
+## The year-end planner
+
+Selling and buying back resets the purchase price, so a gain within this year's exemption is not taxed later. The planner sells the oldest units first, stays within every owner's exemption with a margin for rising prices, and leaves out orders that cost more than they can save. It counts the stock exchange tax on both orders, broker fees, the spread and the additional exemption you no longer carry over. It proposes whole units and orders nothing.
+
+Number 101 of circular 2026/C/74 says that you choose when to take gains, and that making the best use of the exemptions is not abuse. The part of the circular that was readable says nothing explicit about buying back the same fund straight away.
 
 ## The growth chart
 

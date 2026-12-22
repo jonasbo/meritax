@@ -18,11 +18,12 @@ pub const ACCOUNT_COLUMNS: [Column; 3] = [
     text_column("Eigenaars", 320.0),
 ];
 
-pub const ETF_COLUMNS: [Column; 6] = [
+pub const ETF_COLUMNS: [Column; 7] = [
     text_column("Naam", 230.0),
     text_column("Ticker", 100.0),
     text_column("Categorie", 135.0),
     number_column("TER", 75.0),
+    number_column("Beurstaks", 95.0),
     text_column("Obligaties", 90.0),
     number_column("Slotkoers 2025", 125.0),
 ];
@@ -131,6 +132,7 @@ pub fn etf_table(portfolio: &Portfolio) -> Table {
                     or_dash(i.ticker.clone()),
                     or_dash(Some(i.category.clone())),
                     or_dash(i.ter_pct.map(|t| format!("{} %", format::number(t, 2, 4)))),
+                    exchange_tax_cell(i),
                     Cell::new(if i.holds_bonds { "ja" } else { "nee" }),
                     close,
                 ],

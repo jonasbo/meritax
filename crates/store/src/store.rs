@@ -8,7 +8,7 @@ use rusqlite::{Connection, Params, Row, Transaction, TransactionBehavior, params
 use rust_decimal::Decimal;
 
 use crate::schema::{self, MIGRATIONS, State};
-use crate::sql::{Cur, Day, Dec, Dir, Stamp, dec, opt_dec};
+use crate::sql::{Cur, Day, Dec, Dir, Stamp, Tob, dec, opt_dec};
 use crate::{Close, Result, StoreError};
 
 /// Latest known price of an instrument.
@@ -418,7 +418,7 @@ impl Store {
             let changed = tx.execute(
                 "UPDATE instrument SET isin = ?2, ticker = ?3, name = ?4, category = ?5,
                      ter_pct = ?6, holds_bonds = ?7, close_price_eur = ?8, close_date = ?9,
-                     close_source = ?10
+                     close_source = ?10, exchange_tax_pct = ?11
                  WHERE id = ?1",
                 params![
                     instrument.id,
@@ -431,6 +431,7 @@ impl Store {
                     close.map(|c| Dec(c.price_eur)),
                     close.map(|c| Day(c.date)),
                     close.map(|c| c.source.as_str()),
+                    instrument.exchange_tax.map(Tob),
                 ],
             )?;
             found(changed, "instrument", instrument.id)
@@ -693,6 +694,7 @@ fn instrument(r: &Row<'_>) -> rusqlite::Result<Instrument> {
         category: r.get("category")?,
         ter_pct: opt_dec(r, "ter_pct")?,
         holds_bonds: r.get("holds_bonds")?,
+        exchange_tax: r.get::<_, Option<Tob>>("exchange_tax_pct")?.map(|t| t.0),
         close_2025,
     })
 }
@@ -747,8 +749,8 @@ pub(crate) fn insert_instrument(conn: &Connection, i: &Instrument) -> Result<Ins
     let close = i.close_2025.as_ref();
     conn.execute(
         "INSERT INTO instrument (isin, ticker, name, category, ter_pct, holds_bonds,
-             close_price_eur, close_date, close_source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             close_price_eur, close_date, close_source, exchange_tax_pct)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             i.isin,
             i.ticker,
@@ -759,6 +761,7 @@ pub(crate) fn insert_instrument(conn: &Connection, i: &Instrument) -> Result<Ins
             close.map(|c| Dec(c.price_eur)),
             close.map(|c| Day(c.date)),
             close.map(|c| c.source.as_str()),
+            i.exchange_tax.map(Tob),
         ],
     )?;
     Ok(conn.last_insert_rowid())

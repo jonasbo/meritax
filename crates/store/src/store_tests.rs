@@ -17,6 +17,7 @@ fn instrument_value() -> Instrument {
         category: "Equity".into(),
         ter_pct: Some(dec!(0.12)),
         holds_bonds: false,
+        exchange_tax: None,
         close_2025: Some(Close2025 {
             price_eur: dec!(100.123456789012345678),
             date: day(2025, 12, 30),
@@ -302,16 +303,28 @@ fn a_newer_schema_is_refused_untouched() {
 #[test]
 fn an_upgrade_is_backed_up_first() {
     let (_folder, path) = file_db();
-    let mut store = Store::open_with(&path, &MIGRATIONS[..1]).unwrap();
-    seed(&mut store);
-    let portfolio = store.portfolio().unwrap();
+    let store = Store::open_with(&path, &MIGRATIONS[..1]).unwrap();
+    // written as version 1 did, before later columns existed
+    store
+        .conn
+        .execute_batch(
+            "INSERT INTO instrument (isin, ticker, name, category, ter_pct, holds_bonds,
+                 close_price_eur, close_date, close_source)
+             VALUES ('XX0000000009', 'T.AS', 'Test', 'Equity', '0.12', 0,
+                 '100.123456789012345678', '2025-12-30', 'test');",
+        )
+        .unwrap();
     drop(store);
     let backups = path.with_file_name("backups");
     assert!(!backups.exists());
 
     let next = MIGRATIONS;
     let upgraded = Store::open(&path).unwrap();
-    assert_eq!(upgraded.portfolio().unwrap(), portfolio);
+    let expected = Instrument {
+        id: 1,
+        ..instrument_value()
+    };
+    assert_eq!(upgraded.portfolio().unwrap().instruments, [expected]);
     assert!(upgraded.prices().unwrap().is_empty());
     drop(upgraded);
     let saved: Vec<_> = fs::read_dir(&backups).unwrap().collect();
@@ -452,6 +465,7 @@ fn instruments_can_be_changed() {
         category: "Bonds".into(),
         ter_pct: None,
         holds_bonds: true,
+        exchange_tax: Some(ExchangeTax::High),
         close_2025: Some(Close2025 {
             price_eur: dec!(7.5),
             date: day(2025, 12, 31),
