@@ -19,6 +19,7 @@ fn instrument(id: i64, name: &str, ter: Decimal) -> Instrument {
         category: "Equity".into(),
         ter_pct: Some(ter),
         holds_bonds: false,
+        exchange_tax: None,
         close_2025: Some(Close2025 {
             price_eur: dec!(100),
             date: day(2025, 12, 31),

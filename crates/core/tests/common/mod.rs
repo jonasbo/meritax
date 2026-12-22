@@ -126,7 +126,7 @@ pub fn trade(id: TradeId, side: Side, day: &str, quantity: Decimal, price: Decim
     }
 }
 
-fn instrument(id: InstrumentId) -> Instrument {
+pub fn instrument(id: InstrumentId) -> Instrument {
     Instrument {
         id,
         isin: format!("XX000000000{id}"),
@@ -135,6 +135,7 @@ fn instrument(id: InstrumentId) -> Instrument {
         category: "Equity".into(),
         ter_pct: None,
         holds_bonds: false,
+        exchange_tax: None,
         close_2025: Some(Close2025 {
             price_eur: dec!(100),
             date: date("2025-12-31"),

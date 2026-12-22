@@ -79,7 +79,7 @@ pub fn what_if(portfolio: &Portfolio, mut sale: Trade) -> Result<WhatIf, EngineE
 }
 
 /// Higher than every existing id, so the sale comes last among sales of its date.
-fn unused_trade_id(portfolio: &Portfolio) -> Result<TradeId, EngineError> {
+pub(crate) fn unused_trade_id(portfolio: &Portfolio) -> Result<TradeId, EngineError> {
     let highest = portfolio.trades.iter().map(|t| t.id).max().unwrap_or(0);
     highest
         .checked_add(1)
