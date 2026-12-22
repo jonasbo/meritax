@@ -127,6 +127,8 @@ impl Controller {
                 is_due(state.schedule.update_check, DAY),
             )
         };
+        // the taskbar may have changed colour
+        self.show_tray();
         if prices {
             self.refresh_prices();
         }
@@ -156,7 +158,9 @@ impl Controller {
         lines.extend(newest.map(|at| format!("Koersen van {}", format::date_time(at))));
         tray.set_hint(lines.join("\n").into());
         if let Some(day) = &result {
-            tray.set_result(badge::day_result(day.fraction, platform::tray_icon_size()));
+            let size = platform::tray_icon_size();
+            let dark = platform::dark_taskbar();
+            tray.set_result(badge::day_result(day.fraction, size, dark));
         }
         tray.set_has_result(result.is_some());
     }

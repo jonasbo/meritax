@@ -41,7 +41,7 @@ This repository is public. Never commit a database or a real `transacties.json`;
 
 ## In the notification area
 
-Closing the window keeps meritax running in the notification area. Its icon shows the day's return in percent, green for a gain and red for a loss, and pointing at it shows the amount. Click the icon to open the window, or right-click it to update the prices or to quit. Windows may hide a new icon behind the arrow beside the clock; drag it to the taskbar to keep it in sight.
+Closing the window keeps meritax running in the notification area. Its icon is the day's return in percent, in green for a gain and red for a loss, and pointing at it shows the amount. Click the icon to open the window, or right-click it to update the prices or to quit. Windows may hide a new icon behind the arrow beside the clock; drag it to the taskbar to keep it in sight.
 
 Under "Beheer" you can change how often prices update (15 minutes at the least) or turn that off, let closing the window quit the app, and start meritax with Windows. Started that way, it shows only the icon.
 

@@ -6,12 +6,25 @@ use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 
 /// The icon is laid out on this many cells each way.
 const GRID: usize = 16;
-const ROWS: usize = 7;
+const ROWS: usize = 9;
 
-/// The same greens and reds as the light theme, on which white is readable.
-const GAIN: [u8; 3] = [0x12, 0x79, 0x4a];
-const LOSS: [u8; 3] = [0xc6, 0x2f, 0x35];
-const FLAT: [u8; 3] = [0x5d, 0x66, 0x77];
+/// The text colours of the light and the dark theme, as the taskbar shows through.
+struct Colors {
+    gain: [u8; 3],
+    loss: [u8; 3],
+    flat: [u8; 3],
+}
+
+const ON_LIGHT: Colors = Colors {
+    gain: [0x12, 0x79, 0x4a],
+    loss: [0xc6, 0x2f, 0x35],
+    flat: [0x5d, 0x66, 0x77],
+};
+const ON_DARK: Colors = Colors {
+    gain: [0x4c, 0xc3, 0x8a],
+    loss: [0xff, 0x5c, 0x5c],
+    flat: [0xb4, 0xbb, 0xc9],
+};
 
 /// A sign and at most two digits, such as `+0,4` or `-12`, from a fraction such as 0.0042.
 fn text(fraction: Decimal) -> String {
@@ -36,19 +49,43 @@ fn text(fraction: Decimal) -> String {
 /// The rows of a character, each a string of filled and empty cells.
 fn glyph(c: char) -> [&'static str; ROWS] {
     match c {
-        '0' => ["###", "#.#", "#.#", "#.#", "#.#", "#.#", "###"],
-        '1' => [".#.", "##.", ".#.", ".#.", ".#.", ".#.", "###"],
-        '2' => ["###", "..#", "..#", "###", "#..", "#..", "###"],
-        '3' => ["###", "..#", "..#", "###", "..#", "..#", "###"],
-        '4' => ["#.#", "#.#", "#.#", "###", "..#", "..#", "..#"],
-        '5' => ["###", "#..", "#..", "###", "..#", "..#", "###"],
-        '6' => ["###", "#..", "#..", "###", "#.#", "#.#", "###"],
-        '7' => ["###", "..#", "..#", ".#.", ".#.", ".#.", ".#."],
-        '8' => ["###", "#.#", "#.#", "###", "#.#", "#.#", "###"],
-        '9' => ["###", "#.#", "#.#", "###", "..#", "..#", "###"],
-        '+' => ["...", "...", ".#.", "###", ".#.", "...", "..."],
-        '-' => ["...", "...", "...", "###", "...", "...", "..."],
-        _ => [".", ".", ".", ".", ".", "#", "#"],
+        '0' => [
+            "###", "#.#", "#.#", "#.#", "#.#", "#.#", "#.#", "#.#", "###",
+        ],
+        '1' => [
+            ".#.", "##.", ".#.", ".#.", ".#.", ".#.", ".#.", ".#.", "###",
+        ],
+        '2' => [
+            "###", "..#", "..#", "..#", "###", "#..", "#..", "#..", "###",
+        ],
+        '3' => [
+            "###", "..#", "..#", "..#", "###", "..#", "..#", "..#", "###",
+        ],
+        '4' => [
+            "#.#", "#.#", "#.#", "#.#", "###", "..#", "..#", "..#", "..#",
+        ],
+        '5' => [
+            "###", "#..", "#..", "#..", "###", "..#", "..#", "..#", "###",
+        ],
+        '6' => [
+            "###", "#..", "#..", "#..", "###", "#.#", "#.#", "#.#", "###",
+        ],
+        '7' => [
+            "###", "..#", "..#", "..#", ".#.", ".#.", ".#.", ".#.", ".#.",
+        ],
+        '8' => [
+            "###", "#.#", "#.#", "#.#", "###", "#.#", "#.#", "#.#", "###",
+        ],
+        '9' => [
+            "###", "#.#", "#.#", "#.#", "###", "..#", "..#", "..#", "###",
+        ],
+        '+' => [
+            "...", "...", "...", ".#.", "###", ".#.", "...", "...", "...",
+        ],
+        '-' => [
+            "...", "...", "...", "...", "###", "...", "...", "...", "...",
+        ],
+        _ => [".", ".", ".", ".", ".", ".", ".", "#", "#"],
     }
 }
 
@@ -87,25 +124,22 @@ fn coverage(x: u32, y: u32, size: u32, filled: impl Fn(usize, usize) -> bool) ->
     sum
 }
 
-/// A square of `size` pixels with the day's return, given as a fraction.
-pub fn day_result(fraction: Decimal, size: u32) -> Image {
+/// The day's return, given as a fraction, as coloured text on a transparent square of `size`
+/// pixels.
+pub fn day_result(fraction: Decimal, size: u32, dark_taskbar: bool) -> Image {
     let text = text(fraction);
-    let background = match text.as_bytes()[0] {
-        b'+' => GAIN,
-        b'-' => LOSS,
-        _ => FLAT,
+    let colors = if dark_taskbar { ON_DARK } else { ON_LIGHT };
+    let [r, g, b] = match text.as_bytes()[0] {
+        b'+' => colors.gain,
+        b'-' => colors.loss,
+        _ => colors.flat,
     };
     let cells = cells(&text);
-    // the full square, without its four corners
-    let edge = |i: usize| i == 0 || i == GRID - 1;
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(size, size);
     for (i, pixel) in buffer.make_mut_slice().iter_mut().enumerate() {
         let (x, y) = (i as u32 % size, i as u32 / size);
         let ink = coverage(x, y, size, |column, row| cells[row][column]);
-        let alpha = coverage(x, y, size, |column, row| !(edge(column) && edge(row)));
-        let mix = |c: u8| (f32::from(c) + (255.0 - f32::from(c)) * ink).round() as u8;
-        let [r, g, b] = background.map(mix);
-        *pixel = Rgba8Pixel::new(r, g, b, (alpha * 255.0).round() as u8);
+        *pixel = Rgba8Pixel::new(r, g, b, (ink * 255.0).round() as u8);
     }
     Image::from_rgba8(buffer)
 }
@@ -134,17 +168,21 @@ mod tests {
     }
 
     #[test]
-    fn a_gain_and_a_loss_differ_in_colour() {
-        let corner = |fraction, size| {
-            let image = day_result(fraction, size).to_rgba8().unwrap();
+    fn only_the_text_is_filled() {
+        let seen = |fraction, size, dark| {
+            let image = day_result(fraction, size, dark).to_rgba8().unwrap();
             assert_eq!(image.width(), size);
-            assert_eq!(image.as_slice()[0].a, 0);
-            // the middle of the top edge has no text
-            let p = image.as_slice()[size as usize / 2];
+            // the edges above and below the text are empty
+            let row = size as usize;
+            let pixels = image.as_slice();
+            assert!(pixels[..row].iter().all(|p| p.a == 0));
+            assert!(pixels[pixels.len() - row..].iter().all(|p| p.a == 0));
+            let p = pixels.iter().max_by_key(|p| p.a).unwrap();
             [p.r, p.g, p.b, p.a]
         };
-        assert_eq!(corner(dec!(0.01), 16), [0x12, 0x79, 0x4a, 255]);
-        assert_eq!(corner(dec!(-0.01), 20), [0xc6, 0x2f, 0x35, 255]);
-        assert_eq!(corner(dec!(0), 32), [0x5d, 0x66, 0x77, 255]);
+        assert_eq!(seen(dec!(0.01), 16, false), [0x12, 0x79, 0x4a, 255]);
+        assert_eq!(seen(dec!(-0.01), 20, false), [0xc6, 0x2f, 0x35, 255]);
+        assert_eq!(seen(dec!(0.01), 24, true), [0x4c, 0xc3, 0x8a, 255]);
+        assert_eq!(seen(dec!(-0.01), 32, true), [0xff, 0x5c, 0x5c, 255]);
     }
 }
