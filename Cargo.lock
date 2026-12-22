@@ -2890,7 +2890,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "calamine",
  "chrono",
@@ -2911,7 +2911,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rust_decimal",
@@ -2921,7 +2921,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "meritax-core",
