@@ -4,6 +4,8 @@ mod admin;
 mod bank;
 mod charts;
 mod convert;
+mod mix;
+mod outlook;
 mod plan;
 mod prices;
 mod screens;
@@ -16,11 +18,13 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use chrono::{Datelike, Local, NaiveDate};
-use meritax_core::{DayValue, Portfolio, Report, TradeId, calculate, growth};
-use meritax_store::{Allocation, PriceRefresh, Quote, Result as StoreResult, Store, default_path};
+use meritax_core::{DayValue, InstrumentId, Portfolio, Report, TradeId, calculate, growth};
+use meritax_store::{
+    Allocation, PriceRefresh, Quote, Result as StoreResult, Store, Target, default_path,
+};
 use slint::ComponentHandle;
 
-use crate::view::Sort;
+use crate::view::{Sort, mix::add_metals};
 use crate::{AboutData, AppData, BankData, ErrorWindow, MainWindow, errors};
 
 /// Everything read from the store, and what the engine makes of it.
@@ -29,7 +33,11 @@ struct Data {
     portfolio: Portfolio,
     report: Report,
     quotes: Vec<Quote>,
+    /// Including gold and silver recognised by name.
     allocations: Vec<Allocation>,
+    targets: Vec<Target>,
+    /// ETFs not to suggest for a deposit.
+    skipped: Vec<InstrumentId>,
     /// The value per day until today.
     days: Vec<DayValue>,
     empty: bool,
@@ -87,6 +95,8 @@ impl Controller {
         self.show_transactions(&ui);
         self.show_tax(&ui);
         self.show_simulation(&ui);
+        self.show_mix(&ui);
+        self.show_outlook(&ui);
         self.show_plan(&ui);
         self.show_admin(&ui);
         self.refresh_choices(&ui);
@@ -124,6 +134,9 @@ impl State {
         self.data.portfolio = self.store.portfolio().map_err(message)?;
         self.data.quotes = self.store.quotes().map_err(message)?;
         self.data.allocations = self.store.allocations().map_err(message)?;
+        add_metals(&self.data.portfolio, &mut self.data.allocations);
+        self.data.targets = self.store.targets().map_err(message)?;
+        self.data.skipped = self.store.skipped().map_err(message)?;
         let portfolio = &self.data.portfolio;
         self.data.report = calculate(portfolio, until_year(portfolio))
             .map_err(|e| errors::engine(&e, portfolio))?;
@@ -175,6 +188,8 @@ impl App {
             }),
         });
         controller.bind(&window);
+        controller.restore_deposit(&window);
+        controller.restore_outlook(&window);
         controller.reload();
         Ok(App { window, controller })
     }

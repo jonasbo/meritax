@@ -112,12 +112,19 @@ ALTER TABLE instrument ADD COLUMN exchange_tax_pct TEXT
     CHECK (exchange_tax_pct IN ('0.12', '0.35', '1.32'));
 ";
 
-/// Which column holds what in a bank's export, by its column names. The app writes `mapping`.
+/// The target mix, and what was last typed on the planning screens.
 const V4: &str = "
-CREATE TABLE import_format (
-    columns TEXT PRIMARY KEY,
-    mapping TEXT NOT NULL
-) STRICT, WITHOUT ROWID;
+CREATE TABLE mix_target (
+    region TEXT PRIMARY KEY,
+    pct TEXT NOT NULL
+) STRICT;
+CREATE TABLE mix_skip (
+    instrument_id INTEGER PRIMARY KEY REFERENCES instrument(id) ON DELETE CASCADE
+) STRICT;
+CREATE TABLE setting (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
 ";
 
 /// What a database needs before it can be used.

@@ -26,6 +26,11 @@ pub(super) struct Import {
 const DECIMAL: usize = PARTS.len();
 const DATES: usize = PARTS.len() + 1;
 
+/// Where the columns chosen for this kind of file are remembered.
+fn format_key(sheet: &Sheet) -> String {
+    format!("bank-columns:{}", sheet.signature())
+}
+
 fn choices(sheet: &Sheet, mapping: &Mapping) -> Vec<BankChoice> {
     let columns = sheet.column_labels();
     let choice = |label: &str, choices: Vec<String>, index: usize| BankChoice {
@@ -120,7 +125,7 @@ impl Controller {
         let only = {
             let state = &mut *self.state();
             // a format that cannot be read back only costs the user some clicks
-            let saved = state.store.import_format(&sheet.signature()).ok().flatten();
+            let saved = state.store.setting(&format_key(&sheet)).ok().flatten();
             let mapping = saved
                 .and_then(|text| Mapping::decode(&text, sheet.headers.len()))
                 .unwrap_or_else(|| Mapping::guess(&sheet));
@@ -327,12 +332,12 @@ impl Controller {
                 .map(|backup| {
                     // the transactions are in; a forgotten format only costs some clicks
                     let _ = store
-                        .save_import_format(&import.sheet.signature(), &import.mapping.encode());
+                        .save_setting(&format_key(&import.sheet), &import.mapping.encode());
                     let mut status =
                         format!("{} geïmporteerd.", view::transactions(review.trades.len()));
                     if !review.instruments.is_empty() {
-                        status += " Vul bij Beheer de ticker van de nieuwe ETF's in, \
-                                   dan krijgen ze een koers.";
+                        status += " Vul bij Beheer de ticker en de verdeling per regio van de nieuwe ETF's in, \
+                                   dan tellen ze overal mee.";
                     }
                     if let Some(path) = backup {
                         status += &format!(" Back-up van ervoor: {}", path.display());

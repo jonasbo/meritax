@@ -13,6 +13,8 @@ It is a calculation aid, not tax advice.
 - Applies losses, the yearly exemption and the carried-over exemption per person, and splits joint accounts.
 - Shows what a sale would cost in tax before you make it.
 - Imports transactions from the CSV or Excel file that your bank or broker exports.
+- Compares your mix of regions, emerging markets, gold and silver with a target, and suggests what to buy with your next deposit.
+- Projects the portfolio from a monthly deposit and an expected return, after tax and inflation.
 - Plans the year end: which units to sell and buy back so that their gain uses up your exemption, what that costs, and how likely later tax must be for it to pay off.
 - Knows the stock exchange tax per ETF (0.12%, 0.35% or 1.32%), and marks it as estimated until you fill it in.
 - Exports the sales and yearly results as CSV.
@@ -40,6 +42,14 @@ Number 101 of circular 2026/C/74 says that you choose when to take gains, and th
 ## The growth chart
 
 The value of each day is the units held times that day's closing price. Without a price from the last week, the last known one is used and the line is dashed. The return is time-weighted, so money added or taken out does not count as gain. Units without a purchase date are counted from 31 December 2025. Yahoo adjusts past prices for share splits, but this app does not track splits.
+
+## The target mix
+
+An ETF counts for each region by its stored split, which you can change under "Beheer". A fund without a split counts as gold or silver if its name or category says so, unless it is about mining. The suggestion only buys, in whole units, and picks the combination with the smallest squared distance to the target. Fees and the stock exchange tax are left out.
+
+## The projection
+
+Every year has the same return, so it is a calculation and not a forecast. The tax is what selling everything on that date would cost, with the exemptions per owner. Years without their own amounts under "Beheer" use the latest known ones.
 
 ## Build
 
