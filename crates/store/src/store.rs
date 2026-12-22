@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 
 use crate::schema::{self, MIGRATIONS, State};
 use crate::sql::{Cur, Day, Dec, Dir, Stamp, dec, opt_dec};
-use crate::{Result, StoreError};
+use crate::{Close, Result, StoreError};
 
 /// Latest known price of an instrument.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +131,38 @@ impl Store {
                 })
             },
         )
+    }
+
+    /// Closing prices per day. Days without a stored close use a quote of that day, and the
+    /// newest quote always counts, so that the last day matches the current value.
+    pub fn prices(&self) -> Result<Prices> {
+        let quotes = query(
+            &self.conn,
+            "SELECT instrument_id, at, price_eur FROM price ORDER BY at",
+            [],
+            |r| {
+                let at = r.get::<_, Stamp>("at")?.0.date_naive();
+                Ok((r.get("instrument_id")?, at, dec(r, "price_eur")?))
+            },
+        )?;
+        let closes = query(
+            &self.conn,
+            "SELECT instrument_id, date, close_eur FROM price_history",
+            [],
+            |r| {
+                let date = r.get::<_, Day>("date")?.0;
+                Ok((r.get("instrument_id")?, date, dec(r, "close_eur")?))
+            },
+        )?;
+        let newest = self
+            .quotes()?
+            .into_iter()
+            .map(|q| (q.instrument_id, q.at.date_naive(), q.price_eur));
+        let mut prices = Prices::new();
+        for (id, date, price) in quotes.into_iter().chain(closes).chain(newest) {
+            prices.entry(id).or_default().insert(date, price);
+        }
+        Ok(prices)
     }
 
     pub fn allocations(&self) -> Result<Vec<Allocation>> {
@@ -294,6 +326,26 @@ impl Store {
         let tx = self.conn.transaction()?;
         for quote in quotes {
             insert_quote(&tx, quote)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Adds daily closing prices, replacing those already stored for the same day.
+    pub fn save_closes(&mut self, closes: &[Close]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO price_history (instrument_id, date, close_eur)
+                 VALUES (?1, ?2, ?3)",
+            )?;
+            for close in closes {
+                insert.execute(params![
+                    close.instrument_id,
+                    Day(close.date),
+                    Dec(close.price_eur)
+                ])?;
+            }
         }
         tx.commit()?;
         Ok(())

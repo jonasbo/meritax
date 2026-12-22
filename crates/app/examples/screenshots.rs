@@ -2,7 +2,7 @@
 //! every screen, light and dark. It also walks from an empty database to a portfolio with
 //! a value through the window's own callbacks, and fails when that does not work.
 //!
-//! `cargo run -p meritax-app --example screenshots -- <output-dir>`
+//! `cargo run -p meritax-app --example screenshots -- <output-dir> [width] [height]`
 
 use std::cell::Cell;
 use std::error::Error;
@@ -13,11 +13,11 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use chrono::{NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate, Utc};
 use meritax_app::controller::App;
 use meritax_app::*;
-use meritax_core::{Currency, Side, Trade};
-use meritax_store::{Quote, Store};
+use meritax_core::{Close2025, Currency, Side, Trade};
+use meritax_store::{Close, Quote, Store};
 use rust_decimal::Decimal;
 use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
 
@@ -27,7 +27,7 @@ fn step(action: impl Fn(&MainWindow) + 'static) -> Step {
     Box::new(move |app| action(&app.window))
 }
 
-/// An invented sale of 4 Demo World units, and a quote for every ETF but the last.
+/// An invented sale of 4 Demo World units, and a year of prices for every ETF.
 fn add_demo_sale(path: &Path) -> Result<(), Box<dyn Error>> {
     let mut store = Store::open(path)?;
     let portfolio = store.portfolio()?;
@@ -53,23 +53,67 @@ fn add_demo_sale(path: &Path) -> Result<(), Box<dyn Error>> {
         tax_withheld_eur: Some(Decimal::new(490, 2)),
         reference: Some("DEMO-SALE".into()),
     })?;
-    let quote = |id, price| Quote {
-        instrument_id: id,
-        price_eur: price,
-        at: Utc::now(),
-        source: "yahoo".into(),
-    };
-    let priced: Vec<Quote> = portfolio
-        .instruments
-        .iter()
-        .filter(|i| i.ticker.as_deref() != Some("DEMO3.AS"))
-        .map(|i| {
-            let demo_small = i.ticker.as_deref() == Some("DEMO2.DE");
-            quote(i.id, Decimal::new(if demo_small { 815 } else { 11240 }, 2))
-        })
-        .collect();
-    store.save_quotes(&priced)?;
+    let imported = store.quotes()?;
+    let mut quotes = Vec::new();
+    for quote in imported {
+        let instrument = portfolio
+            .instruments
+            .iter()
+            .find(|i| i.id == quote.instrument_id);
+        // the ETF without a 2025 close starts at its purchase, and misses two months
+        let bought = Close2025 {
+            price_eur: Decimal::new(4265, 2),
+            date: NaiveDate::from_ymd_opt(2026, 3, 10).ok_or("date")?,
+            source: String::new(),
+        };
+        let known = instrument.and_then(|i| i.close_2025.as_ref());
+        let first = known.unwrap_or(&bought);
+        let mut closes = demo_closes(quote.instrument_id, first, quote.price_eur);
+        closes.retain(|c| known.is_some() || !(4..=5).contains(&c.date.month()));
+        store.save_closes(&closes)?;
+        quotes.push(Quote {
+            at: Utc::now(),
+            source: "yahoo".into(),
+            ..quote
+        });
+    }
+    store.save_quotes(&quotes)?;
     Ok(())
+}
+
+/// Invented closes that wander from the 2025 close to `target` on every weekday until today.
+fn demo_closes(instrument_id: i64, from: &Close2025, target: Decimal) -> Vec<Close> {
+    let today = Utc::now().date_naive();
+    let span = (today - from.date).num_days().max(1);
+    let mut seed = instrument_id as u32 * 7919 + 17;
+    let mut drift = 0;
+    let mut closes = Vec::new();
+    for (n, date) in from
+        .date
+        .iter_days()
+        .take_while(|d| *d <= today)
+        .enumerate()
+    {
+        let left = span - n as i64;
+        if left > 0 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            drift += i64::from((seed >> 16) % 221) - 110;
+            // back to the target on the last day
+            drift -= drift / left.max(12);
+        } else {
+            drift = 0;
+        }
+        if date.weekday().number_from_monday() < 6 {
+            let trend =
+                from.price_eur + (target - from.price_eur) * Decimal::from(n) / Decimal::from(span);
+            closes.push(Close {
+                instrument_id,
+                date,
+                price_eur: trend * (Decimal::ONE + Decimal::new(drift, 4)),
+            });
+        }
+    }
+    closes
 }
 
 fn resize(window: &MainWindow, height: u32) {
@@ -80,10 +124,6 @@ fn resize(window: &MainWindow, height: u32) {
 /// The Beheer screen is long.
 fn tall(window: &MainWindow) {
     resize(window, 2100);
-}
-
-fn short(window: &MainWindow) {
-    resize(window, 1100);
 }
 
 static FAILED: AtomicBool = AtomicBool::new(false);
@@ -196,8 +236,26 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
             })],
         ),
         (
+            "portefeuille-rendement",
+            vec![step(|w| {
+                let growth = w.global::<GrowthData>();
+                growth.set_period(2);
+                growth.set_returns(true);
+                growth.invoke_changed();
+                check(
+                    "half a year",
+                    (180..=185).contains(&growth.get_chart().points.row_count()),
+                );
+                growth.set_hovered(90);
+            })],
+        ),
+        (
             "portefeuille-open",
             vec![step(|w| {
+                let growth = w.global::<GrowthData>();
+                growth.set_period(5);
+                growth.set_returns(false);
+                growth.invoke_changed();
                 let data = w.global::<PortfolioData>();
                 data.set_region_detail(true);
                 if is_closed(&data.get_positions()) {
@@ -307,7 +365,6 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
             "over",
             vec![step(|w| {
                 w.global::<PersonForm>().invoke_cancel();
-                short(w);
                 show(w, 5);
             })],
         ),
@@ -353,24 +410,27 @@ fn run(shots: Vec<Shot>) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn open(database: &Path, width: u32) -> Result<Rc<App>, Box<dyn Error>> {
+fn open(database: &Path, (width, height): (u32, u32)) -> Result<Rc<App>, Box<dyn Error>> {
     let app = App::open(database)?;
-    app.window.window().set_size(PhysicalSize::new(width, 1100));
+    app.window
+        .window()
+        .set_size(PhysicalSize::new(width, height));
     app.window.show()?;
     Ok(Rc::new(app))
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let out = PathBuf::from(std::env::args_os().nth(1).ok_or("output directory?")?);
-    let width: u32 = std::env::args().nth(2).map_or(Ok(1400), |w| w.parse())?;
+    let number = |n, default| std::env::args().nth(n).map_or(Ok(default), |v| v.parse());
+    let size = (number(2, 1400)?, number(3, 1100)?);
     std::fs::create_dir_all(&out)?;
     let scratch = std::env::temp_dir().join(format!("meritax-shots-{}", std::process::id()));
     std::fs::create_dir_all(&scratch)?;
     let database = scratch.join("demo.db");
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../store/tests/data/sample.json");
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/demo.json");
 
-    let app = open(&database, width)?;
-    let empty = open(&scratch.join("empty.db"), width)?;
+    let app = open(&database, size)?;
+    let empty = open(&scratch.join("empty.db"), size)?;
 
     let mut shots: Vec<Shot> = Vec::new();
     let mut add = |app: &Rc<App>, name: &str, scheme: &str, steps: Vec<Step>| {
@@ -419,6 +479,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (dark, label) in [(false, "licht"), (true, "donker")] {
         for (name, mut steps) in screens() {
             steps.insert(0, scheme(dark));
+            if !name.starts_with("beheer") {
+                steps.insert(0, step(move |w| resize(w, size.1)));
+            }
             if let Some(sale) = first.take() {
                 steps.insert(0, sale);
             }

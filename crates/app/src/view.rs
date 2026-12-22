@@ -1,6 +1,7 @@
 //! Pure functions from the data to plain table rows. Nothing here touches Slint or the store.
 
 pub mod admin;
+pub mod charts;
 pub mod import;
 pub mod portfolio;
 pub mod simulate;
@@ -38,7 +39,6 @@ pub struct Column {
     pub width: f32,
     pub right: bool,
     pub sortable: bool,
-    pub stretch: bool,
 }
 
 /// A left-aligned column.
@@ -48,7 +48,6 @@ pub const fn text_column(title: &'static str, width: f32) -> Column {
         width,
         right: false,
         sortable: false,
-        stretch: false,
     }
 }
 
@@ -63,11 +62,6 @@ pub const fn number_column(title: &'static str, width: f32) -> Column {
 impl Column {
     pub const fn sortable(mut self) -> Self {
         self.sortable = true;
-        self
-    }
-
-    pub const fn stretch(mut self) -> Self {
-        self.stretch = true;
         self
     }
 }

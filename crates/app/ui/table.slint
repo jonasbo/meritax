@@ -7,8 +7,6 @@ export struct ColumnData {
     width: length,
     right: bool,
     sortable: bool,
-    // takes the width that is left over
-    stretch: bool,
 }
 
 export struct CellData {
@@ -63,11 +61,11 @@ component CellView inherits VerticalLayout {
 component CellRow inherits HorizontalLayout {
     in property <[ColumnData]> columns;
     in property <[CellData]> cells;
-    in property <length> extra;
+    in property <float> scale: 1;
     in property <bool> bold;
     alignment: start;
     for cell[i] in cells: CellView {
-        width: root.columns[i].width + (root.columns[i].stretch ? root.extra : 0px);
+        width: root.columns[i].width * root.scale;
         right: root.columns[i].right;
         cell: cell;
         bold: root.bold;
@@ -109,7 +107,8 @@ export component Table inherits ScrollView {
     property <length> lead: expandable ? 30px : 0px;
     property <length> tail: actions ? (removable ? 130px : 80px) : 0px;
     property <length> natural: max(data.columns-width + lead + tail, data.detail-width + lead);
-    property <length> extra: max(0px, self.visible-width - data.columns-width - lead - tail);
+    // columns share the width that is left over
+    property <float> scale: data.columns-width > 0px ? max(1, (self.visible-width - lead - tail) / data.columns-width) : 1;
     property <bool> overflows: natural > self.visible-width + 1px;
 
     // keyboard focus can move to a cell that is scrolled out of sight
@@ -139,7 +138,7 @@ export component Table inherits ScrollView {
             alignment: start;
             if root.expandable: Rectangle { width: root.lead; }
             for column[i] in root.data.columns: head := Pressable {
-                width: column.width + (column.stretch ? root.extra : 0px);
+                width: column.width * root.scale;
                 height: max(32px, title.preferred-height + 12px);
                 enabled: column.sortable;
                 label: "Sorteer op " + column.title;
@@ -191,7 +190,7 @@ export component Table inherits ScrollView {
                     CellRow {
                         columns: root.data.columns;
                         cells: row.cells;
-                        extra: root.extra;
+                        scale: root.scale;
                     }
                     if root.actions: HorizontalLayout {
                         width: root.tail;
@@ -257,7 +256,7 @@ export component Table inherits ScrollView {
         if root.data.totals.length > 0: CellRow {
             columns: root.data.columns;
             cells: root.data.totals;
-            extra: root.extra;
+            scale: root.scale;
             bold: true;
             padding-left: root.lead;
         }

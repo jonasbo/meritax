@@ -1,8 +1,11 @@
 import { Theme } from "theme.slint";
 import { Label, Muted, Button, Card, Page, ErrorBanner } from "widgets.slint";
 import { Table, TableData } from "table.slint";
+import { AllowanceData, AllowanceMeters } from "charts.slint";
 
 export global TaxData {
+    in-out property <string> allowance-title;
+    in-out property <[AllowanceData]> allowances;
     in-out property <TableData> years;
     in-out property <TableData> sales;
     in-out property <string> status;
@@ -26,6 +29,11 @@ export component TaxScreen inherits Page {
             text: "CSV exporteren";
             clicked => { TaxData.export-csv(); }
         }
+    }
+    Card {
+        title: TaxData.allowance-title;
+        note: "winst die je dit jaar nog kan realiseren zonder belasting";
+        AllowanceMeters { people: TaxData.allowances; }
     }
     Card {
         title: "Per persoon en jaar";

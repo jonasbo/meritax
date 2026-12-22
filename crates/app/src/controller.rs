@@ -1,6 +1,7 @@
 //! State and callbacks: reads the store, calls the view functions and fills the window.
 
 mod admin;
+mod charts;
 mod convert;
 mod prices;
 mod screens;
@@ -13,7 +14,7 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use chrono::{Datelike, Local, NaiveDate};
-use meritax_core::{Portfolio, Report, TradeId, calculate};
+use meritax_core::{DayValue, Portfolio, Report, TradeId, calculate, growth};
 use meritax_store::{Allocation, PriceRefresh, Quote, Result as StoreResult, Store, default_path};
 use slint::ComponentHandle;
 
@@ -27,6 +28,8 @@ struct Data {
     report: Report,
     quotes: Vec<Quote>,
     allocations: Vec<Allocation>,
+    /// The value per day until today.
+    days: Vec<DayValue>,
     empty: bool,
 }
 
@@ -117,6 +120,9 @@ impl State {
         let portfolio = &self.data.portfolio;
         self.data.report = calculate(portfolio, until_year(portfolio))
             .map_err(|e| errors::engine(&e, portfolio))?;
+        let prices = self.store.prices().map_err(message)?;
+        self.data.days =
+            growth(portfolio, &prices, today()).map_err(|e| errors::engine(&e, portfolio))?;
         Ok(())
     }
 }

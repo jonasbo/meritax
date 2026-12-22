@@ -302,20 +302,24 @@ fn a_newer_schema_is_refused_untouched() {
 #[test]
 fn an_upgrade_is_backed_up_first() {
     let (_folder, path) = file_db();
-    let mut store = Store::open(&path).unwrap();
+    let mut store = Store::open_with(&path, &MIGRATIONS[..1]).unwrap();
     seed(&mut store);
+    let portfolio = store.portfolio().unwrap();
     drop(store);
     let backups = path.with_file_name("backups");
     assert!(!backups.exists());
 
-    let next = [MIGRATIONS[0], "CREATE TABLE extra (x TEXT) STRICT;"];
-    drop(Store::open_with(&path, &next).unwrap());
+    let next = MIGRATIONS;
+    let upgraded = Store::open(&path).unwrap();
+    assert_eq!(upgraded.portfolio().unwrap(), portfolio);
+    assert!(upgraded.prices().unwrap().is_empty());
+    drop(upgraded);
     let saved: Vec<_> = fs::read_dir(&backups).unwrap().collect();
     assert_eq!(saved.len(), 1);
     let old = Connection::open(saved[0].as_ref().unwrap().path()).unwrap();
-    assert_eq!(schema::state(&old, &next).unwrap(), schema::State::Outdated);
+    assert_eq!(schema::state(&old, next).unwrap(), schema::State::Outdated);
     let now = Connection::open(&path).unwrap();
-    assert_eq!(schema::state(&now, &next).unwrap(), schema::State::Current);
+    assert_eq!(schema::state(&now, next).unwrap(), schema::State::Current);
 }
 
 #[test]
@@ -552,4 +556,31 @@ fn an_exchange_rate_the_engine_refuses_is_not_saved() {
     let before = store.portfolio().unwrap();
     invalid_data(store.save_fx_rate(Currency::Usd, trade.trade_date, dec!(1e-9), "x"));
     assert_eq!(store.portfolio().unwrap(), before);
+}
+
+#[test]
+fn daily_prices_prefer_closes_but_end_with_the_newest_quote() {
+    let mut store = Store::open_in_memory().unwrap();
+    let id = store.add_instrument(&instrument_value()).unwrap();
+    let day = |d| day(2026, 1, d);
+    let quote = |d, price| Quote {
+        instrument_id: id,
+        price_eur: price,
+        at: day(d).and_hms_opt(15, 0, 0).unwrap().and_utc(),
+        source: "yahoo".into(),
+    };
+    let close = |d, price| Close {
+        instrument_id: id,
+        date: day(d),
+        price_eur: price,
+    };
+    let quotes = [quote(5, dec!(1)), quote(6, dec!(2)), quote(8, dec!(4))];
+    store.save_quotes(&quotes).unwrap();
+    store.save_closes(&[close(6, dec!(20))]).unwrap();
+    store
+        .save_closes(&[close(6, dec!(21)), close(8, dec!(41))])
+        .unwrap();
+    let prices = store.prices().unwrap();
+    let expected = [(day(5), dec!(1)), (day(6), dec!(21)), (day(8), dec!(4))];
+    assert_eq!(prices[&id], expected.into());
 }

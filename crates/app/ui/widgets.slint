@@ -81,6 +81,7 @@ export component Button inherits Pressable {
     in property <bool> primary;
     in property <bool> flat;
     in property <length> pad: 12px;
+    in property <color> text-color: primary ? Theme.on-accent : flat ? Theme.muted : Theme.text;
     label: text;
     // an accent ring would not show on the accent background
     ring: primary ? Theme.text : Theme.accent;
@@ -97,7 +98,7 @@ export component Button inherits Pressable {
         Label {
             text: root.text;
             font-size: 13px;
-            color: root.primary ? Theme.on-accent : root.flat ? Theme.muted : Theme.text;
+            color: root.text-color;
             horizontal-alignment: center;
         }
     }
@@ -131,14 +132,15 @@ export component Card inherits Rectangle {
     VerticalLayout {
         padding: 1px;
         if root.title != "": HorizontalLayout {
+            vertical-stretch: 0;
             padding: 12px;
             padding-left: 16px;
             padding-right: 16px;
             spacing: 12px;
             Label {
                 text: root.title;
-                font-size: 16px;
-                font-weight: 700;
+                font-size: 15px;
+                font-weight: 600;
             }
             Muted {
                 text: root.note;
@@ -168,7 +170,7 @@ export component Kpi inherits Card {
         Muted { text: root.label; wrap: word-wrap; }
         Label {
             text: root.value;
-            font-size: 20px;
+            font-size: 22px;
             font-weight: 600;
             color: Theme.tone(root.tone);
         }
@@ -176,8 +178,12 @@ export component Kpi inherits Card {
     }
 }
 
-// The scrolling body of a screen, at most 1400px wide.
+// The scrolling body of a screen, over the full width of the window.
 export component Page inherits ScrollView {
+    out property <length> pad: 20px;
+    // the width inside the padding, and whether two columns of cards fit
+    out property <length> inner: self.visible-width - 2 * pad;
+    out property <bool> wide: inner >= 1640px;
     property <int> seq: Ui.reveal-seq;
     changed seq => {
         if (Ui.reveal-y < self.absolute-position.y) {
@@ -188,17 +194,13 @@ export component Page inherits ScrollView {
     }
     content-width: self.visible-width;
     content-height: max(self.visible-height, body.preferred-height);
-    body := HorizontalLayout {
+    body := VerticalLayout {
         width: root.visible-width;
-        alignment: center;
-        VerticalLayout {
-            width: min(1400px, root.visible-width);
-            padding: 16px;
-            padding-bottom: 48px;
-            spacing: 20px;
-            alignment: start;
-            @children
-        }
+        padding: root.pad;
+        padding-bottom: 28px;
+        spacing: 16px;
+        alignment: start;
+        @children
     }
 }
 

@@ -335,133 +335,159 @@ component YearEditor inherits FormBox {
     }
 }
 
+component PeopleCard inherits Card {
+    title: "Personen en rekeningen";
+    ListHeader {
+        title: "Personen";
+        add-text: "+ Persoon";
+        can-add: !PersonForm.open;
+        add => { AdminData.add-person(); }
+    }
+    if PersonForm.open: PersonEditor {
+        init => { self.focus-first(); }
+    }
+    Table {
+        data: AdminData.persons;
+        actions: true;
+        removable: false;
+        what: "persoon ";
+        empty-text: "Nog geen personen.";
+        edit(id) => { AdminData.edit-person(id); }
+    }
+    ListHeader {
+        title: "Rekeningen";
+        add-text: "+ Rekening";
+        can-add: !AccountForm.open;
+        add => { AdminData.add-account(); }
+    }
+    if AccountForm.open: AccountEditor {
+        init => { self.focus-first(); }
+    }
+    Table {
+        data: AdminData.accounts;
+        actions: true;
+        removable: false;
+        what: "rekening ";
+        empty-text: "Nog geen rekeningen.";
+        edit(id) => { AdminData.edit-account(id); }
+    }
+}
+
+component EtfCard inherits Card {
+    title: "ETF's";
+    ListHeader {
+        title: "Gegevens per fonds";
+        add-text: "+ ETF";
+        can-add: !EtfForm.open;
+        add => { AdminData.add-etf(); }
+    }
+    if EtfForm.open: EtfEditor {
+        init => { self.focus-first(); }
+    }
+    Table {
+        data: AdminData.etfs;
+        actions: true;
+        removable: false;
+        what: "ETF ";
+        empty-text: "Nog geen ETF's.";
+        edit(id) => { AdminData.edit-etf(id); }
+    }
+}
+
+component PriceCard inherits Card {
+    title: "Koers invullen";
+    note: "een koers van vandaag vervangt de laatst opgehaalde";
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 12px;
+            ChoiceField {
+                label: "ETF";
+                horizontal-stretch: 3;
+                model: PriceForm.choices;
+                index <=> PriceForm.etf;
+            }
+            TextField {
+                label: "Prijs (EUR)";
+                text <=> PriceForm.price;
+                accepted => { PriceForm.save(); }
+            }
+            TextField {
+                label: "Datum";
+                placeholder: "dd/mm/jjjj";
+                text <=> PriceForm.date;
+                accepted => { PriceForm.save(); }
+            }
+            VerticalLayout {
+                alignment: end;
+                Button {
+                    primary: true;
+                    text: "Koers opslaan";
+                    clicked => { PriceForm.save(); }
+                }
+            }
+        }
+        if PriceForm.error != "": ErrorText { text: PriceForm.error; }
+        if PriceForm.status != "": Label {
+            text: PriceForm.status;
+            color: Theme.pos;
+            wrap: word-wrap;
+        }
+    }
+    Rectangle { height: 1px; background: Theme.line; }
+    Table {
+        data: AdminData.quotes;
+        empty-text: "Voeg eerst een ETF toe.";
+    }
+}
+
+component YearsCard inherits Card {
+    title: "Belastingjaren";
+    note: "een jaar zonder eigen bedragen neemt die van het jaar ervoor over";
+    ListHeader {
+        title: "Bedragen per inkomstenjaar";
+        add-text: "+ Jaar";
+        can-add: !YearForm.open;
+        add => { AdminData.add-year(); }
+    }
+    if YearForm.open: YearEditor {
+        init => { self.focus-first(); }
+    }
+    Table {
+        data: AdminData.years;
+        actions: true;
+        removable: false;
+        what: "belastingjaar ";
+        edit(id) => { AdminData.edit-year(id); }
+    }
+}
+
 export component AdminScreen inherits Page {
     in property <string> error;
     if root.error != "": ErrorBanner { text: root.error; }
-    Card {
-        title: "Personen en rekeningen";
-        ListHeader {
-            title: "Personen";
-            add-text: "+ Persoon";
-            can-add: !PersonForm.open;
-            add => { AdminData.add-person(); }
-        }
-        if PersonForm.open: PersonEditor {
-            init => { self.focus-first(); }
-        }
-        Table {
-            data: AdminData.persons;
-            actions: true;
-            removable: false;
-            what: "persoon ";
-            empty-text: "Nog geen personen.";
-            edit(id) => { AdminData.edit-person(id); }
-        }
-        ListHeader {
-            title: "Rekeningen";
-            add-text: "+ Rekening";
-            can-add: !AccountForm.open;
-            add => { AdminData.add-account(); }
-        }
-        if AccountForm.open: AccountEditor {
-            init => { self.focus-first(); }
-        }
-        Table {
-            data: AdminData.accounts;
-            actions: true;
-            removable: false;
-            what: "rekening ";
-            empty-text: "Nog geen rekeningen.";
-            edit(id) => { AdminData.edit-account(id); }
-        }
-    }
-    Card {
-        title: "ETF's";
-        ListHeader {
-            title: "Gegevens per fonds";
-            add-text: "+ ETF";
-            can-add: !EtfForm.open;
-            add => { AdminData.add-etf(); }
-        }
-        if EtfForm.open: EtfEditor {
-            init => { self.focus-first(); }
-        }
-        Table {
-            data: AdminData.etfs;
-            actions: true;
-            removable: false;
-            what: "ETF ";
-            empty-text: "Nog geen ETF's.";
-            edit(id) => { AdminData.edit-etf(id); }
-        }
-    }
-    Card {
-        title: "Koers invullen";
-        note: "een koers van vandaag vervangt de laatst opgehaalde";
+    if root.wide: HorizontalLayout {
+        property <length> half: (root.inner - 16px) / 2;
+        spacing: 16px;
         VerticalLayout {
-            padding: 16px;
-            padding-top: 12px;
-            padding-bottom: 12px;
-            spacing: 8px;
-            HorizontalLayout {
-                spacing: 12px;
-                ChoiceField {
-                    label: "ETF";
-                    horizontal-stretch: 3;
-                    model: PriceForm.choices;
-                    index <=> PriceForm.etf;
-                }
-                TextField {
-                    label: "Prijs (EUR)";
-                    text <=> PriceForm.price;
-                    accepted => { PriceForm.save(); }
-                }
-                TextField {
-                    label: "Datum";
-                    placeholder: "dd/mm/jjjj";
-                    text <=> PriceForm.date;
-                    accepted => { PriceForm.save(); }
-                }
-                VerticalLayout {
-                    alignment: end;
-                    Button {
-                        primary: true;
-                        text: "Koers opslaan";
-                        clicked => { PriceForm.save(); }
-                    }
-                }
-            }
-            if PriceForm.error != "": ErrorText { text: PriceForm.error; }
-            if PriceForm.status != "": Label {
-                text: PriceForm.status;
-                color: Theme.pos;
-                wrap: word-wrap;
-            }
+            width: parent.half;
+            spacing: 16px;
+            alignment: start;
+            PeopleCard { }
+            YearsCard { }
         }
-        Rectangle { height: 1px; background: Theme.line; }
-        Table {
-            data: AdminData.quotes;
-            empty-text: "Voeg eerst een ETF toe.";
+        VerticalLayout {
+            width: parent.half;
+            spacing: 16px;
+            alignment: start;
+            EtfCard { }
+            PriceCard { }
         }
     }
-    Card {
-        title: "Belastingjaren";
-        note: "een jaar zonder eigen bedragen neemt die van het jaar ervoor over";
-        ListHeader {
-            title: "Bedragen per inkomstenjaar";
-            add-text: "+ Jaar";
-            can-add: !YearForm.open;
-            add => { AdminData.add-year(); }
-        }
-        if YearForm.open: YearEditor {
-            init => { self.focus-first(); }
-        }
-        Table {
-            data: AdminData.years;
-            actions: true;
-            removable: false;
-            what: "belastingjaar ";
-            edit(id) => { AdminData.edit-year(id); }
-        }
-    }
+    if !root.wide: PeopleCard { }
+    if !root.wide: EtfCard { }
+    if !root.wide: PriceCard { }
+    if !root.wide: YearsCard { }
 }

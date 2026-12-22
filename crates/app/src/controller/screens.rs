@@ -2,17 +2,20 @@
 
 use std::collections::HashSet;
 
+use chrono::Datelike;
 use meritax_core::{Side, Trade, what_if};
 use meritax_store::import_transacties;
 use rust_decimal::Decimal;
 use slint::ComponentHandle;
 
+use super::charts::show_growth;
 use super::{Controller, convert, today};
 use crate::view::transactions::{Filter, Kind, entries, years};
-use crate::view::{self, Table, import, portfolio, simulate, tax};
-use crate::{
-    AppData, MainWindow, PortfolioData, RegionBar, SimData, TaxData, TxData, csv, errors, format,
-};
+use crate::view::{self, Table, charts, import, portfolio, simulate, tax};
+use crate::{AppData, MainWindow, PortfolioData, SimData, TaxData, TxData, csv, errors, format};
+
+/// How many countries the dashboard lists.
+const COUNTRIES: usize = 8;
 
 const ALL_YEARS: &str = "Alle jaren";
 
@@ -33,11 +36,10 @@ impl Controller {
             || "Nog geen koersen".into(),
             |at| format!("Koersen van {}", format::date_time(at)),
         );
-        view.set_subtitle(
-            format!("{prices} · fiscale aanschafwaarde = slotkoers 2025 of werkelijke aankoop")
-                .into(),
-        );
-        let mut kpis = portfolio::kpis(&portfolio::totals(&holdings));
+        view.set_subtitle(prices.into());
+        let priced = portfolio::newest_quote(&data.quotes).map(|at| at.date_naive());
+        let totals = portfolio::totals(&holdings);
+        let mut kpis = portfolio::kpis(&totals, holdings.len(), &data.days, priced);
         // without a report there is nothing to add up, and zeros would look like real figures
         if !ui.global::<AppData>().get_error().is_empty() {
             for kpi in &mut kpis {
@@ -47,15 +49,18 @@ impl Controller {
             }
         }
         view.set_kpis(convert::kpis(&kpis));
-        view.set_regions(convert::model(regions.iter().map(|r| RegionBar {
-            name: r.name.as_str().into(),
-            fraction: f32::try_from(r.pct / Decimal::ONE_HUNDRED).unwrap_or_default(),
-            percent: format::percent(r.pct, 1).into(),
-            value: format!("€ {}", format::number(r.value, 0, 0)).into(),
-        })));
-        let mut note = "gewogen naar huidige waarde · landen volgens justETF".to_string();
+        view.set_regions(convert::regions(&regions));
+        let split: Decimal = regions.iter().map(|r| r.value).sum();
+        view.set_region_total(format!("€ {}", format::number(split, 0, 0)).into());
+        view.set_countries(convert::regions(&charts::countries(
+            &holdings,
+            &data.allocations,
+            COUNTRIES,
+        )));
+        view.set_months(convert::months(&charts::months(&data.days)));
+        let mut note = "volgens justETF".to_string();
         if left_out > 0 {
-            note = format!("{note} · {left_out} zonder koers of landverdeling niet meegerekend");
+            note = format!("{note} · {left_out} zonder koers of verdeling niet meegerekend");
         }
         view.set_region_note(note.into());
         view.set_region_table(convert::table(
@@ -71,6 +76,7 @@ impl Controller {
             &state.open_positions,
             &view.get_positions(),
         ));
+        show_growth(ui, &data.days);
         state.position_keys = positions.rows.iter().map(|r| r.key).collect();
     }
 
@@ -130,6 +136,13 @@ impl Controller {
             &state.open_sales,
             &view.get_sales(),
         ));
+        let year = today().year().max(2026);
+        view.set_allowance_title(format!("Belastingvrije ruimte {year}").into());
+        view.set_allowances(convert::allowances(&charts::allowances(
+            &data.portfolio,
+            &data.report,
+            year,
+        )));
         state.sale_keys = sales.rows.iter().map(|r| r.key).collect();
     }
 

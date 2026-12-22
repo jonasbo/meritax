@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
-import { Label, Muted, Button, Card, Ui, ErrorText } from "widgets.slint";
+import { Label, Muted, Button, Card, Pressable, Ui, ErrorText } from "widgets.slint";
+import { GrowthData } from "charts.slint";
 import { PortfolioScreen, PortfolioData, StartData } from "portfolio.slint";
 import { TransactionsScreen, TxData, FormData } from "transactions.slint";
 import { TaxScreen, TaxData } from "tax.slint";
@@ -9,7 +10,7 @@ import { AdminScreen, AdminData, PersonForm, AccountForm, EtfForm, PriceForm, Ye
 import { Palette, AboutSlint } from "std-widgets.slint";
 
 export {
-    Ui, PortfolioData, StartData, TxData, FormData, TaxData, SimData, AboutData,
+    Ui, GrowthData, PortfolioData, StartData, TxData, FormData, TaxData, SimData, AboutData,
     AdminData, PersonForm, AccountForm, EtfForm, PriceForm, YearForm
 }
 
@@ -29,33 +30,96 @@ export global AppData {
     callback cancel-delete();
 }
 
-component NavButton inherits Button {
+component NavButton inherits Pressable {
     in property <int> index;
-    // keeps the whole bar within the smallest window
-    pad: 9px;
-    flat: AppData.screen != index;
-    primary: AppData.screen == index;
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> compact;
+    property <bool> chosen: AppData.screen == index;
+    property <color> ink: chosen ? Theme.accent : self.hover ? Theme.text : Theme.muted;
+    label: text;
+    height: compact ? 56px : 40px;
+    border-radius: 8px;
+    background: chosen ? Theme.accent-soft : self.hover ? Theme.chip : transparent;
     clicked => { AppData.show(index); }
+    picture := Path {
+        x: root.compact ? (root.width - self.width) / 2 : 12px;
+        y: root.compact ? 8px : (root.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: root.ink;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    Label {
+        x: root.compact ? 0px : 44px;
+        y: root.compact ? 32px : 0px;
+        width: root.width - self.x;
+        height: root.compact ? 16px : root.height;
+        text: root.text;
+        font-size: root.compact ? 11px : 14px;
+        font-weight: root.chosen ? 600 : 400;
+        color: root.ink;
+        horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+    }
+}
+
+component SideBar inherits Rectangle {
+    in property <bool> compact;
+    width: compact ? 96px : 208px;
+    background: Theme.bar;
+    VerticalLayout {
+        padding: root.compact ? 8px : 12px;
+        padding-top: 16px;
+        spacing: 4px;
+        alignment: start;
+        Label {
+            text: "meritax";
+            font-size: root.compact ? 17px : 22px;
+            font-weight: 700;
+            horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+        }
+        Rectangle { height: 12px; }
+        for item[i] in [
+            { text: "Portefeuille", icon: "M4 4h7v9H4z M14 4h6v5h-6z M14 12h6v8h-6z M4 16h7v4H4z" },
+            { text: "Transacties", icon: "M4 8h15 M15 4l4 4l-4 4 M20 16H5 M9 12l-4 4l4 4" },
+            { text: "Belasting", icon: "M6 3h12v18l-3 -2l-3 2l-3 -2l-3 2z M9 8h6 M9 12h6" },
+            { text: "Simuleren", icon: "M5 3h14v18H5z M8 7h8 M8 12h2 M14 12h2 M8 16h2 M14 16h2" },
+            { text: "Beheer", icon: "M4 7h9 M18 7h2 M13 5h5v4h-5z M4 17h2 M11 17h9 M6 15h5v4H6z" },
+            { text: "Over", icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18 M12 11v5 M12 7.5v0.3" },
+        ]: NavButton {
+            index: i;
+            text: item.text;
+            icon: item.icon;
+            compact: root.compact;
+        }
+    }
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.line;
+    }
 }
 
 component TopBar inherits Rectangle {
-    background: Theme.card;
+    background: Theme.bar;
+    vertical-stretch: 0;
     VerticalLayout {
         HorizontalLayout {
-            padding: 10px;
-            padding-left: 16px;
-            padding-right: 16px;
-            spacing: 4px;
+            padding: 11px;
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 14px;
             Label {
-                text: "ETF Portefeuille";
-                font-size: 20px;
-                font-weight: 700;
+                text: ["Portefeuille", "Transacties", "Belasting", "Verkoop simuleren", "Beheer", "Over"][AppData.screen];
+                font-size: 18px;
+                font-weight: 600;
             }
-            Rectangle { width: 8px; }
-            for name[i] in ["Portefeuille", "Transacties", "Belasting", "Verkoop simuleren", "Beheer", "Over"]: NavButton {
-                index: i;
-                text: name;
-            }
+            Muted { text: PortfolioData.empty ? "" : PortfolioData.subtitle; }
             Rectangle { horizontal-stretch: 1; min-width: 8px; }
             Muted {
                 text: AppData.price-status;
@@ -66,7 +130,8 @@ component TopBar inherits Rectangle {
                 horizontal-stretch: 4;
             }
             Button {
-                text: AppData.refreshing ? "Bezig…" : "↻ Koersen bijwerken";
+                primary: true;
+                text: AppData.refreshing ? "Bezig…" : "Koersen bijwerken";
                 enabled: !AppData.refreshing && !PortfolioData.empty;
                 clicked => { AppData.refresh-prices(); }
             }
@@ -118,8 +183,8 @@ component ConfirmDelete inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "meritax";
-    preferred-width: 1400px;
-    preferred-height: 820px;
+    preferred-width: 1600px;
+    preferred-height: 900px;
     min-width: 900px;
     min-height: 500px;
     background: Theme.bg;
@@ -130,14 +195,23 @@ export component MainWindow inherits Window {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    VerticalLayout {
-        TopBar { }
-        if AppData.screen == 0: PortfolioScreen { error: AppData.error; }
-        if AppData.screen == 1: TransactionsScreen { error: AppData.error; }
-        if AppData.screen == 2: TaxScreen { error: AppData.error; }
-        if AppData.screen == 3: SimulateScreen { error: AppData.error; }
-        if AppData.screen == 4: AdminScreen { error: AppData.error; }
-        if AppData.screen == 5: AboutScreen { }
+    HorizontalLayout {
+        // placed by hand: the bar follows the window's width, so it must not set it
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        SideBar { compact: root.width < 2000px; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            TopBar { }
+            if AppData.screen == 0: PortfolioScreen { error: AppData.error; }
+            if AppData.screen == 1: TransactionsScreen { error: AppData.error; }
+            if AppData.screen == 2: TaxScreen { error: AppData.error; }
+            if AppData.screen == 3: SimulateScreen { error: AppData.error; }
+            if AppData.screen == 4: AdminScreen { error: AppData.error; }
+            if AppData.screen == 5: AboutScreen { }
+        }
     }
     if AppData.confirm-text != "": ConfirmDelete { }
 }

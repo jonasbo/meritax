@@ -9,19 +9,17 @@ use super::*;
 use crate::admin::{MANUAL, percent_field};
 use crate::format::{self, DASH};
 
-pub const PERSON_COLUMNS: [Column; 2] = [
-    text_column("Naam", 220.0),
-    text_column("Rekeningen", 420.0).stretch(),
-];
+pub const PERSON_COLUMNS: [Column; 2] =
+    [text_column("Naam", 220.0), text_column("Rekeningen", 420.0)];
 
 pub const ACCOUNT_COLUMNS: [Column; 3] = [
     text_column("Rekening", 240.0),
     text_column("Bank of broker", 180.0),
-    text_column("Eigenaars", 320.0).stretch(),
+    text_column("Eigenaars", 320.0),
 ];
 
 pub const ETF_COLUMNS: [Column; 6] = [
-    text_column("Naam", 230.0).stretch(),
+    text_column("Naam", 230.0),
     text_column("Ticker", 100.0),
     text_column("Categorie", 135.0),
     number_column("TER", 75.0),
@@ -30,14 +28,14 @@ pub const ETF_COLUMNS: [Column; 6] = [
 ];
 
 pub const QUOTE_COLUMNS: [Column; 4] = [
-    text_column("ETF", 320.0).stretch(),
+    text_column("ETF", 320.0),
     number_column("Laatste koers", 130.0),
     text_column("Datum", 160.0),
     text_column("Bron", 120.0),
 ];
 
 pub const YEAR_COLUMNS: [Column; 5] = [
-    text_column("Jaar", 80.0).stretch(),
+    text_column("Jaar", 80.0),
     number_column("Tarief", 90.0),
     number_column("Vrijstelling", 140.0),
     number_column("Extra per jaar", 140.0),

@@ -1,19 +1,36 @@
 import { Palette } from "std-widgets.slint";
 
-// Colours of the old page's :root, light and dark.
 export global Theme {
     out property <bool> dark: Palette.background.red < 128;
-    out property <color> bg: dark ? #141413 : #f6f6f4;
-    out property <color> card: dark ? #1e1e1c : #ffffff;
-    out property <color> text: dark ? #ecebe6 : #1d1d1b;
-    out property <color> muted: dark ? #a09f99 : #6b6b66;
-    out property <color> line: dark ? #33332f : #e4e4df;
-    out property <color> accent: dark ? #ff6fa8 : #a6004f;
-    out property <color> on-accent: dark ? #141413 : #ffffff;
-    out property <color> pos: dark ? #5cc97a : #1a7f37;
-    out property <color> neg: dark ? #ff7b72 : #c62828;
-    out property <color> chip: dark ? #2a282a : #f0eef0;
-    out property <color> row-hover: dark ? #252323 : #faf7f9;
+    out property <color> bg: dark ? #0b0e15 : #f3f5f8;
+    out property <color> card: dark ? #131824 : #ffffff;
+    // the navigation bar and floating boxes
+    out property <color> bar: dark ? #0f131c : #ffffff;
+    out property <color> raised: dark ? #1c2333 : #ffffff;
+    out property <color> text: dark ? #e8ebf2 : #151a23;
+    out property <color> muted: dark ? #949db0 : #5d6677;
+    out property <color> line: dark ? #232a3a : #e2e6ec;
+    out property <color> line-strong: dark ? #3a4358 : #c3cad5;
+    out property <color> grid: dark ? #1e2534 : #eceff3;
+    // a second line in a chart
+    out property <color> faint: dark ? #7b859b : #8c95a5;
+    out property <color> accent: dark ? #4d9bf0 : #1f6fd1;
+    out property <color> accent-soft: dark ? #1b3352 : #dfebfb;
+    out property <color> on-accent: dark ? #0b0e15 : #ffffff;
+    out property <color> pos: dark ? #4cc38a : #12794a;
+    out property <color> neg: dark ? #ff7b7b : #c62f35;
+    out property <color> chip: dark ? #1f2636 : #edf0f4;
+    out property <color> row-hover: dark ? #192030 : #f5f8fc;
+
+    // Chart colours by position, told apart by colour-blind readers in this order.
+    public pure function series(i: int) -> color {
+        return i == 0 ? (dark ? #338ced : #257de0)
+            : i == 1 ? (dark ? #e76624 : #f47230)
+            : i == 2 ? (dark ? #00a888 : #00b894)
+            : i == 3 ? (dark ? #d28e05 : #f2a600)
+            : i == 4 ? (dark ? #e24d8b : #ee7fac)
+            : faint;
+    }
 
     out property <length> font: 14px;
     out property <length> small: 12px;

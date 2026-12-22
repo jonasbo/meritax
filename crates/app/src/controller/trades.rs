@@ -10,7 +10,8 @@ use super::{Controller, State, convert, today};
 use crate::form::{self, Input};
 use crate::view::{self, instrument_name};
 use crate::{
-    AppData, FormData, MainWindow, PortfolioData, SimData, TaxData, TxData, Ui, errors, format,
+    AppData, FormData, GrowthData, MainWindow, PortfolioData, SimData, TaxData, TxData, Ui, errors,
+    format,
 };
 
 /// The index of `id` in a choice list, or -1 for none.
@@ -350,6 +351,7 @@ impl Controller {
 
         bind!(PortfolioData, on_sort, |c, i| c.sort_positions(index(i)));
         bind!(PortfolioData, on_toggle, |c, i| c.toggle_position(index(i)));
+        bind!(GrowthData, on_changed, |c| c.growth_changed());
         bind!(PortfolioData, on_import_file, |c| c.import_file());
         bind!(PortfolioData, on_close_import, |c| c.close_import());
 

@@ -108,11 +108,56 @@ fn a_missing_rate_fails_only_dollar_prices() {
     assert_eq!(result.usd_per_eur, None);
 }
 
+fn day(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+/// Closes for 5, 6 and 7 January 2026; Yahoo gives the time the exchange opened.
+fn chart_with_closes(currency: &str, closes: &str) -> String {
+    format!(
+        r#"{{"chart":{{"result":[{{"meta":{{"currency":"{currency}","gmtoffset":3600,
+            "regularMarketPrice":12,"regularMarketTime":1767776400}},
+            "timestamp":[1767600000,1767686400,1767776400],
+            "indicators":{{"quote":[{{"close":{closes}}}]}}}}]}}}}"#
+    )
+}
+
 #[test]
-fn tickers_are_url_encoded() {
+fn closes_get_the_date_of_the_exchange() {
+    let market = parse_chart(&chart_with_closes("EUR", "[10.5,null,12]")).unwrap();
+    let expected = [
+        (day("2026-01-05"), dec!(10.5)),
+        (day("2026-01-07"), dec!(12)),
+    ];
+    assert_eq!(market.closes, Closes::from(expected));
+
+    // midnight in London during summer time is still the day before in UTC
+    let summer = r#"{"chart":{"result":[{"meta":{"currency":"USD","gmtoffset":3600,
+        "regularMarketPrice":1.1,"regularMarketTime":1782860400},
+        "timestamp":[1782860400],"indicators":{"quote":[{"close":[1.1]}]}}]}}"#;
+    let market = parse_chart(summer).unwrap();
+    assert_eq!(market.closes.keys().next(), Some(&day("2026-07-01")));
+}
+
+#[test]
+fn dollar_closes_use_the_rate_of_their_own_day() {
+    let result = refresh(&[instrument(1, Some("USD1"))], |ticker| {
+        Ok(match ticker {
+            "EURUSD=X" => chart_with_closes("USD", "[1.25,null,1.2]"),
+            _ => chart_with_closes("USD", "[10,20,24]"),
+        })
+    });
+    let closes: Vec<_> = result.closes.iter().map(|c| c.price_eur).collect();
+    // 6 January has no rate and takes the one of the 5th
+    assert_eq!(closes, [dec!(8), dec!(16), dec!(20)]);
+}
+
+#[test]
+fn urls_hold_the_encoded_ticker_and_the_period() {
+    let now = DateTime::from_timestamp(1782900000, 0).unwrap();
     assert_eq!(
-        chart_url("EURUSD=X"),
-        "https://query1.finance.yahoo.com/v8/finance/chart/EURUSD%3DX?range=1d&interval=1d"
+        chart_url("EURUSD=X", day("2026-01-08"), now),
+        "https://query1.finance.yahoo.com/v8/finance/chart/EURUSD%3DX?period1=1767225600&period2=1782900000&interval=1d"
     );
-    assert!(chart_url("a/b?").contains("/a%2Fb%3F?"));
+    assert!(chart_url("a/b?", day("2026-01-08"), now).contains("/a%2Fb%3F?"));
 }

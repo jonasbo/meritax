@@ -6,7 +6,7 @@ use super::*;
 use crate::format;
 
 const COLUMNS: [Column; 7] = [
-    text_column("ISIN", 150.0).stretch(),
+    text_column("ISIN", 150.0),
     number_column("Aantal oud", 100.0),
     number_column("Aantal nieuw", 110.0),
     number_column("Kostprijs oud", 130.0),

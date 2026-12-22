@@ -16,7 +16,7 @@ pub struct Simulation {
 }
 
 const OWNER_COLUMNS: [Column; 6] = [
-    text_column("Persoon en jaar", 250.0).stretch(),
+    text_column("Persoon en jaar", 250.0),
     number_column("Meerwaarden", 130.0),
     number_column("Minderwaarden", 130.0),
     number_column("Belastbaar", 120.0),

@@ -233,7 +233,7 @@ pub const COLUMNS: [Column; 12] = [
     text_column("Uitvoering", 100.0).sortable(),
     text_column("Order", 100.0),
     text_column("Type", 100.0),
-    text_column("Naam", 160.0).sortable().stretch(),
+    text_column("Naam", 160.0).sortable(),
     number_column("Aantal", 65.0).sortable(),
     number_column("Prijs", 90.0),
     number_column("Bruto", 95.0),
