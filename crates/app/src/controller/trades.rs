@@ -384,5 +384,6 @@ impl Controller {
 
         bind!(crate::AboutData, on_backup, |c| c.backup());
         self.bind_admin(ui);
+        self.bind_bank(ui);
     }
 }

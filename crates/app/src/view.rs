@@ -1,6 +1,7 @@
 //! Pure functions from the data to plain table rows. Nothing here touches Slint or the store.
 
 pub mod admin;
+pub mod bank;
 pub mod charts;
 pub mod import;
 pub mod mix;
@@ -124,6 +125,8 @@ pub struct Row {
     pub details: Vec<Vec<Cell>>,
     pub detail_note: String,
     pub editable: bool,
+    /// The label of the edit button, when it does something else.
+    pub action: &'static str,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

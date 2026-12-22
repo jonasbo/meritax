@@ -7,6 +7,7 @@ mod ui {
 }
 
 pub mod admin;
+pub mod bank;
 pub mod controller;
 pub mod csv;
 pub mod errors;

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -361,6 +362,30 @@ impl Store {
     /// Validates with the engine first; ignores `trade.id` and returns the new one.
     pub fn add_trade(&mut self, trade: &Trade) -> Result<TradeId> {
         self.validated(|tx| insert_trade(tx, trade))
+    }
+
+    /// Adds ETFs and trades together, or nothing at all if the engine refuses the result.
+    /// Trades refer to the new ETFs by the ids given here, which must not be in use.
+    pub fn import_trades(&mut self, instruments: &[Instrument], trades: &[Trade]) -> Result<()> {
+        for instrument in instruments {
+            filled(&[&instrument.isin, &instrument.name])?;
+        }
+        self.validated(|tx| {
+            let mut ids = HashMap::new();
+            for instrument in instruments {
+                unused_isin(tx, &instrument.isin, None)?;
+                ids.insert(instrument.id, insert_instrument(tx, instrument)?);
+            }
+            for trade in trades {
+                let instrument_id = ids.get(&trade.instrument_id);
+                let trade = Trade {
+                    instrument_id: *instrument_id.unwrap_or(&trade.instrument_id),
+                    ..trade.clone()
+                };
+                insert_trade(tx, &trade)?;
+            }
+            Ok(())
+        })
     }
 
     /// Replaces the trade with the same id, with the same validation.

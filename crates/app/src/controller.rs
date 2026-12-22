@@ -1,6 +1,7 @@
 //! State and callbacks: reads the store, calls the view functions and fills the window.
 
 mod admin;
+mod bank;
 mod charts;
 mod convert;
 mod mix;
@@ -24,7 +25,7 @@ use meritax_store::{
 use slint::ComponentHandle;
 
 use crate::view::{Sort, mix::add_metals};
-use crate::{AboutData, AppData, ErrorWindow, MainWindow, errors};
+use crate::{AboutData, AppData, BankData, ErrorWindow, MainWindow, errors};
 
 /// Everything read from the store, and what the engine makes of it.
 #[derive(Default)]
@@ -57,6 +58,7 @@ struct State {
     deleting: Option<TradeId>,
     prices: Option<Receiver<StoreResult<PriceRefresh>>>,
     forms: admin::Editing,
+    import: Option<bank::Import>,
 }
 
 pub struct Controller {
@@ -98,11 +100,14 @@ impl Controller {
         self.show_plan(&ui);
         self.show_admin(&ui);
         self.refresh_choices(&ui);
+        self.show_bank(&ui);
     }
 
     fn navigate(&self, screen: i32) {
         if let Some(ui) = self.window() {
             ui.global::<AppData>().set_screen(screen);
+            // the outcome of an import has been read by now
+            ui.global::<BankData>().set_status("".into());
         }
     }
 
@@ -179,6 +184,7 @@ impl App {
                 deleting: None,
                 prices: None,
                 forms: Default::default(),
+                import: None,
             }),
         });
         controller.bind(&window);
@@ -196,6 +202,11 @@ impl App {
     /// The import behind the first-run button, without its file picker.
     pub fn import(&self, path: &Path) {
         self.controller.import(path);
+    }
+
+    /// Opens a bank's export for review, without the file picker.
+    pub fn open_bank_file(&self, path: &Path) {
+        self.controller.open_bank_file(path);
     }
 }
 
