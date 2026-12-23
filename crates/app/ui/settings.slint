@@ -7,11 +7,9 @@ export global SettingsData {
     in-out property <bool> automatic: true;
     // in minutes
     in-out property <string> interval;
-    in-out property <bool> close-to-tray: true;
     in-out property <bool> startup;
     in-out property <string> error;
     callback refresh-edited();
-    callback close-edited();
     callback startup-edited();
 }
 
@@ -36,17 +34,12 @@ export component SettingsCard inherits Card {
             }
         }
         if SettingsData.tray: CheckBox {
-            text: "bij het sluiten verder werken in het systeemvak";
-            checked <=> SettingsData.close-to-tray;
-            toggled => { SettingsData.close-edited(); }
-        }
-        if SettingsData.tray: CheckBox {
             text: "starten met Windows, in het systeemvak";
             checked <=> SettingsData.startup;
             toggled => { SettingsData.startup-edited(); }
         }
         if SettingsData.tray: Muted {
-            text: "Het pictogram in het systeemvak toont het dagresultaat in procent. Zie je het niet, dan staat het achter het pijltje naast de klok; sleep het naar de taakbalk om het altijd te zien.";
+            text: "Minimaliseren laat meritax verder werken in het systeemvak; sluiten stopt het. Het pictogram in het systeemvak toont het dagresultaat in procent. Zie je het niet, dan staat het achter het pijltje naast de klok; sleep het naar de taakbalk om het altijd te zien.";
             wrap: word-wrap;
         }
         if SettingsData.error != "": ErrorText { text: SettingsData.error; }
