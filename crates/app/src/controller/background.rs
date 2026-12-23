@@ -12,7 +12,6 @@ use crate::{MainWindow, SettingsData, Tray, badge, format, platform};
 
 const AUTOMATIC: &str = "prices.automatic";
 const INTERVAL: &str = "prices.interval";
-const CLOSE_TO_TRAY: &str = "window.close_to_tray";
 
 const DEFAULT_MINUTES: u32 = 15;
 /// Yahoo blocks those who ask too often, so not below 15 minutes.
@@ -43,11 +42,9 @@ impl Controller {
     pub(super) fn restore_settings(&self, ui: &MainWindow) {
         let state = self.state();
         let saved = |key| state.store.setting(key).ok().flatten();
-        let on = |key| saved(key).is_none_or(|v| v != "0");
         let view = ui.global::<SettingsData>();
         view.set_tray(platform::TRAY);
-        view.set_automatic(on(AUTOMATIC));
-        view.set_close_to_tray(on(CLOSE_TO_TRAY));
+        view.set_automatic(saved(AUTOMATIC).is_none_or(|v| v != "0"));
         view.set_interval(minutes(saved(INTERVAL)).to_string().into());
     }
 
@@ -84,12 +81,6 @@ impl Controller {
         }
     }
 
-    fn close_edited(&self) {
-        let Some(ui) = self.window() else { return };
-        let on = ui.global::<SettingsData>().get_close_to_tray();
-        self.save_settings(&[(CLOSE_TO_TRAY, if on { "1" } else { "0" })]);
-    }
-
     fn startup_edited(&self) {
         let Some(ui) = self.window() else { return };
         let view = ui.global::<SettingsData>();
@@ -106,8 +97,6 @@ impl Controller {
         let view = ui.global::<SettingsData>();
         let c = self.clone();
         view.on_refresh_edited(move || c.refresh_edited());
-        let c = self.clone();
-        view.on_close_edited(move || c.close_edited());
         let c = self.clone();
         view.on_startup_edited(move || c.startup_edited());
     }
@@ -199,15 +188,20 @@ impl App {
             let _ = weak.upgrade_in_event_loop(|ui| show_window(&ui));
         });
 
-        let weak = ui.as_weak();
-        ui.window().on_close_requested(move || {
-            let settings = weak.upgrade();
-            let stay = settings.is_some_and(|ui| ui.global::<SettingsData>().get_close_to_tray());
-            if !(platform::TRAY && stay) {
-                let _ = slint::quit_event_loop();
-            }
+        // the event loop goes on without a window, so closing has to end it
+        ui.window().on_close_requested(|| {
+            let _ = slint::quit_event_loop();
             CloseRequestResponse::HideWindow
         });
+        if platform::TRAY {
+            let weak = ui.as_weak();
+            ui.on_was_minimized(move || {
+                if let Some(ui) = weak.upgrade() {
+                    // if this fails it stays on the taskbar, like any minimized window
+                    let _ = ui.hide();
+                }
+            });
+        }
 
         let tray = platform::TRAY.then(|| self.tray()).transpose()?;
         self.controller.state().online = true;

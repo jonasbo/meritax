@@ -241,6 +241,11 @@ export component MainWindow inherits Window {
     background: Theme.bg;
     default-font-size: 14px;
 
+    callback was-minimized();
+    changed minimized => {
+        if (self.minimized) { self.was-minimized(); }
+    }
+
     // used by the screenshot example
     public function set-scheme(dark: bool) {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;

@@ -52,6 +52,19 @@ function Switch-Box([string] $Name) {
     Write-Host "switched '$Name'"
 }
 
+function Get-WindowPattern($Process) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+    $root.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+}
+
+function Minimize($Process) {
+    (Get-WindowPattern $Process).SetWindowVisualState('Minimized')
+}
+
+function Get-VisualState($Process) {
+    (Get-WindowPattern $Process).Current.WindowVisualState
+}
+
 $app = "$env:LOCALAPPDATA\MeritaxApp"
 $data = "$env:LOCALAPPDATA\meritax"
 $database = "$data\meritax.db"
@@ -82,7 +95,7 @@ $installed = ([xml](Get-Content "$app\current\sq.version" -Raw)).package.metadat
 if ($installed -ne $NewVersion) { throw "version $installed is installed, not $NewVersion" }
 Assert-Data 'the update'
 
-# Starting with Windows, and working on in the tray after closing.
+# Starting with Windows, and working on in the tray after minimizing.
 $exe = "$app\current\meritax.exe"
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 function Get-Startup { (Get-ItemProperty $run -ErrorAction Ignore).meritax }
@@ -101,10 +114,16 @@ function Assert-InTray([int] $Id, [string] $After) {
     Write-Host "in the tray after $After"
 }
 
-$new.CloseMainWindow() | Out-Null
-Assert-InTray $new.Id 'closing'
-Start-Process $exe
-Wait-Until 'the window of the running app' { Get-Window | Where-Object Id -eq $new.Id } | Out-Null
+# Twice, because the window comes back from being minimized.
+foreach ($time in 'first', 'second') {
+    Minimize (Get-Window)
+    Assert-InTray $new.Id "minimizing for the $time time"
+    Start-Process $exe
+    Wait-Until 'the window of the running app' { Get-Window | Where-Object Id -eq $new.Id } | Out-Null
+    Start-Sleep 2
+    $window = Get-Window
+    if (-not $window -or (Get-VisualState $window) -eq 'Minimized') { throw 'the window did not stay' }
+}
 
 Stop-Process $new
 $new.WaitForExit()
@@ -118,11 +137,9 @@ Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction Ignore | Get
 Start-Process $exe
 $window = Wait-Until 'the window after signing in' { Get-Window | Where-Object Id -eq $hidden.Id }
 
-Click 'Beheer'
-Switch-Box 'bij het sluiten verder werken in het systeemvak'
 $window.CloseMainWindow() | Out-Null
 if (-not $hidden.WaitForExit(20000)) { throw 'closing did not end the app' }
-Write-Host 'closing ends the app when that is chosen'
+Write-Host 'closing ends the app'
 
 Start-Process "$app\Update.exe" 'uninstall', '--silent' -Wait
 if (Test-Path "$app\current") { throw 'uninstalling left the app behind' }
