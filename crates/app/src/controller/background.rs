@@ -17,6 +17,8 @@ const DEFAULT_MINUTES: u32 = 15;
 /// Yahoo blocks those who ask too often, so not below 15 minutes.
 const MINUTES: std::ops::RangeInclusive<u32> = 15..=1440;
 
+/// How often the phone looks at the shared file while it is open.
+const SHARED: Duration = Duration::from_secs(5 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// When something was last done, to know when it is due again.
@@ -24,6 +26,7 @@ const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 pub(super) struct Schedule {
     pub prices: Option<Instant>,
     pub update_check: Option<Instant>,
+    pub shared: Option<Instant>,
 }
 
 fn is_due(last: Option<Instant>, interval: Duration) -> bool {
@@ -101,27 +104,30 @@ impl Controller {
         view.on_startup_edited(move || c.startup_edited());
     }
 
+    /// Whether it is time for an automatic price update.
+    pub(super) fn prices_due(&self, ui: &MainWindow) -> bool {
+        let state = self.state();
+        // what is stored counts, not a number that is still being typed
+        let interval = minutes(state.store.setting(INTERVAL).ok().flatten());
+        let interval = Duration::from_secs(u64::from(interval) * 60);
+        ui.global::<SettingsData>().get_automatic()
+            && !state.data.empty
+            && is_due(state.schedule.prices, interval)
+    }
+
     /// Does what is due. Called every minute, so that sleep and a changed interval need no
     /// special care.
     fn minute_passed(&self) {
         let Some(ui) = self.window() else { return };
-        let (prices, update_check) = {
-            let state = self.state();
-            // what is stored counts, not a number that is still being typed
-            let interval = minutes(state.store.setting(INTERVAL).ok().flatten());
-            let interval = Duration::from_secs(u64::from(interval) * 60);
-            let automatic = ui.global::<SettingsData>().get_automatic();
-            (
-                automatic && !state.data.empty && is_due(state.schedule.prices, interval),
-                is_due(state.schedule.update_check, DAY),
-            )
-        };
         // the taskbar may have changed colour
         self.show_tray();
-        if prices {
+        let shared = is_due(self.state().schedule.shared, SHARED);
+        // new data first, because the prices are for what is in it
+        let receiving = shared && self.receive(false);
+        if !receiving && self.prices_due(&ui) {
             self.refresh_prices();
         }
-        if update_check {
+        if is_due(self.state().schedule.update_check, DAY) {
             self.check_updates_quietly();
         }
     }
@@ -189,7 +195,11 @@ impl App {
         });
 
         // the event loop goes on without a window, so closing has to end it
-        ui.window().on_close_requested(|| {
+        let controller = Rc::downgrade(&self.controller);
+        ui.window().on_close_requested(move || {
+            if let Some(controller) = controller.upgrade() {
+                controller.publish();
+            }
             let _ = slint::quit_event_loop();
             CloseRequestResponse::HideWindow
         });
@@ -239,7 +249,11 @@ impl App {
                 controller.refresh_prices();
             }
         });
-        tray.on_quit(|| {
+        let controller = Rc::downgrade(&self.controller);
+        tray.on_quit(move || {
+            if let Some(controller) = controller.upgrade() {
+                controller.publish();
+            }
             let _ = slint::quit_event_loop();
         });
         *self.controller.tray.borrow_mut() = tray.as_weak();

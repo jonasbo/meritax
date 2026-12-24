@@ -12,28 +12,15 @@ import { PlanScreen, PlanData } from "plan.slint";
 import { AboutScreen, AboutData, UpdateData } from "about.slint";
 import { AdminScreen, AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, SplitQuestion, YearForm } from "admin.slint";
 import { SettingsData, Tray } from "settings.slint";
+import { ShareData } from "share.slint";
+import { AppData } from "app.slint";
+import { PhoneShell } from "phone.slint";
 import { Palette, AboutSlint } from "std-widgets.slint";
 
 export {
     Ui, GrowthData, PortfolioData, StartData, TxData, FormData, TaxData, SimData, PlanData, AboutData, UpdateData,
     AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, SplitQuestion, YearForm, MixData, OutlookData, BankData,
-    SettingsData, Tray
-}
-
-export global AppData {
-    in-out property <int> screen;
-    // set when the stored data cannot be calculated
-    in-out property <string> error;
-    in-out property <bool> refreshing;
-    in-out property <string> price-status;
-    in-out property <bool> price-error;
-    in-out property <string> confirm-text;
-    callback show(int);
-    callback refresh-prices();
-    // the price thread has finished
-    callback prices-ready();
-    callback confirm-delete();
-    callback cancel-delete();
+    SettingsData, Tray, ShareData, AppData
 }
 
 component NavButton inherits Pressable {
@@ -236,10 +223,13 @@ export component MainWindow inherits Window {
     icon: @image-url("../icon/icon-small.svg");
     preferred-width: 1600px;
     preferred-height: 900px;
-    min-width: 900px;
-    min-height: 500px;
+    min-width: phone ? 0px : 900px;
+    min-height: phone ? 0px : 500px;
     background: Theme.bg;
     default-font-size: 14px;
+
+    // the phone app, which shows what the PC shares
+    in-out property <bool> phone <=> Ui.touch;
 
     callback was-minimized();
     changed minimized => {
@@ -251,7 +241,7 @@ export component MainWindow inherits Window {
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    HorizontalLayout {
+    if !root.phone: HorizontalLayout {
         // placed by hand: the bar follows the window's width, so it must not set it
         x: 0;
         y: 0;
@@ -272,6 +262,12 @@ export component MainWindow inherits Window {
             if AppData.screen == 6: MixScreen { error: AppData.error; }
             if AppData.screen == 7: OutlookScreen { error: AppData.error; }
         }
+    }
+    if root.phone: PhoneShell {
+        width: root.width;
+        height: root.height;
+        insets: root.safe-area-insets;
+        keyboard: root.virtual-keyboard-size.height;
     }
     if AppData.confirm-text != "": ConfirmDelete { }
 }

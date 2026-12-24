@@ -367,7 +367,7 @@ impl Controller {
         let index = |i: i32| usize::try_from(i).unwrap_or_default();
 
         bind!(AppData, on_show, |c, screen| c.navigate(screen));
-        bind!(AppData, on_refresh_prices, |c| c.refresh_prices());
+        bind!(AppData, on_refresh_prices, |c| c.refresh());
         bind!(AppData, on_prices_ready, |c| c.prices_ready());
         bind!(AppData, on_confirm_delete, |c| c.confirm_delete());
         bind!(AppData, on_cancel_delete, |c| c.cancel_delete());
@@ -406,5 +406,6 @@ impl Controller {
         self.bind_admin(ui);
         self.bind_bank(ui);
         self.bind_settings(ui);
+        self.bind_share(ui);
     }
 }

@@ -131,6 +131,13 @@ pub fn store(error: &StoreError, portfolio: &Portfolio) -> String {
             "Deze database is van een nieuwere versie van meritax (schema {version}). \
              Installeer de nieuwste versie."
         ),
+        StoreError::ShareCode => "De code past niet bij dit bestand, of het bestand is nog niet \
+             volledig aangekomen. Kijk de code na op je pc."
+            .into(),
+        StoreError::NotShared => {
+            "Dit is geen gedeeld bestand van meritax. Kies het bestand dat je op je pc hebt gemaakt."
+                .into()
+        }
         StoreError::Invalid(e) => format!("Dat lukt niet ({e})."),
     }
 }

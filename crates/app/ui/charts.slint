@@ -75,10 +75,10 @@ export global GrowthData {
     callback changed();
 }
 
-component Segment inherits Button {
+export component Segment inherits Button {
     in property <bool> chosen;
     pad: 9px;
-    height: 26px;
+    height: Ui.touch ? 36px : 26px;
     flat: true;
     background: chosen ? Theme.accent-soft : self.hover ? Theme.chip : transparent;
     text-color: chosen ? Theme.accent : Theme.muted;
@@ -152,7 +152,10 @@ export component GrowthPlot inherits Rectangle {
     in property <bool> toned;
     property <int> count: chart.points.length;
     property <ChartPoint> point: chart.points[max(0, hovered)];
-    property <length> axis: 78px;
+    // the room for the amounts on the left
+    in property <length> axis: 78px;
+    // a narrow chart leaves out some dates
+    property <int> date-step: max(1, ceil(chart.x-ticks.length * 44px / max(1px, plot.width)));
 
     function point-x(index: int) -> length {
         return plot.width * index / max(1, count - 1);
@@ -181,7 +184,8 @@ export component GrowthPlot inherits Rectangle {
             background: Theme.grid;
         }
     }
-    for tick in chart.x-ticks: Muted {
+    for tick[i] in chart.x-ticks: Muted {
+        visible: mod(i, root.date-step) == 0;
         x: plot.x + plot.width * tick.at - self.width / 2;
         y: plot.y + plot.height + 8px;
         width: self.preferred-width;
@@ -452,13 +456,15 @@ export component RegionRing inherits HorizontalLayout {
 
 export component CountryBars inherits VerticalLayout {
     in property <[RegionBar]> bars;
+    // leaves out the amounts
+    in property <bool> compact;
     padding: 16px;
     padding-top: 12px;
     padding-bottom: 12px;
     spacing: 8px;
     for bar in bars: HorizontalLayout {
         spacing: 12px;
-        Label { width: 130px; text: bar.name; font-size: 13px; overflow: elide; }
+        Label { width: root.compact ? 112px : 130px; text: bar.name; font-size: 13px; overflow: elide; }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
@@ -475,7 +481,7 @@ export component CountryBars inherits VerticalLayout {
             }
         }
         Label { width: 56px; text: bar.percent; font-size: 13px; horizontal-alignment: right; }
-        Muted { width: 74px; text: bar.value; horizontal-alignment: right; }
+        if !root.compact: Muted { width: 74px; text: bar.value; horizontal-alignment: right; }
     }
     if bars.length == 0: Muted { text: "Nog geen landverdeling bekend."; }
 }
@@ -489,7 +495,7 @@ export component MonthBars inherits VerticalLayout {
     HorizontalLayout {
         spacing: 10px;
         height: 18px;
-        if root.chosen < 0: Muted { text: root.months.length == 0 ? "Nog geen maanden om te tonen." : "Wijs een maand aan voor het bedrag."; }
+        if root.chosen < 0: Muted { text: root.months.length == 0 ? "Nog geen maanden om te tonen." : Ui.touch ? "Tik op een maand voor het bedrag." : "Wijs een maand aan voor het bedrag."; }
         if root.chosen >= 0: Muted { text: root.months[root.chosen].title; }
         if root.chosen >= 0: Label {
             text: root.months[root.chosen].value;

@@ -1,0 +1,257 @@
+import { AppData } from "app.slint";
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, Chip, Pressable, Ui, TextField, ErrorText, ErrorBanner } from "widgets.slint";
+import { TableData, TableRow, ColumnData, CellData } from "table.slint";
+import { KpiData } from "portfolio.slint";
+import { ShareData } from "share.slint";
+
+// A scrolling page over the full width.
+export component PhonePage inherits Flickable {
+    in property <length> gap: 14px;
+    property <int> seq: Ui.reveal-seq;
+    changed seq => { self.show-focused(); }
+    // the keyboard has just opened
+    changed height => { self.show-focused(); }
+    function show-focused() {
+        if (Ui.reveal-y + Ui.reveal-height > root.absolute-position.y + root.height) {
+            root.content-y -= Ui.reveal-y + Ui.reveal-height - root.absolute-position.y - root.height + 16px;
+            // counted, so that the next change of height starts from here
+            Ui.reveal-y = root.absolute-position.y + root.height - Ui.reveal-height - 16px;
+        }
+    }
+    content-width: self.width;
+    content-height: max(self.height, body.preferred-height);
+    body := VerticalLayout {
+        width: root.width;
+        padding: 14px;
+        padding-top: 4px;
+        padding-bottom: 24px;
+        spacing: root.gap;
+        alignment: start;
+        if AppData.error != "": ErrorBanner { text: AppData.error; }
+        @children
+    }
+}
+
+export component Section inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    background: Theme.card;
+    border-color: Theme.line;
+    border-width: 1px;
+    border-radius: 14px;
+    clip: true;
+    VerticalLayout {
+        if root.title != "": VerticalLayout {
+            padding: 16px;
+            padding-top: 14px;
+            padding-bottom: 6px;
+            spacing: 2px;
+            Label { text: root.title; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+            if root.note != "": Muted { text: root.note; wrap: word-wrap; }
+        }
+        @children
+    }
+}
+
+// Text and fields inside a section.
+export component Body inherits VerticalLayout {
+    padding: 16px;
+    padding-top: 8px;
+    spacing: 14px;
+}
+
+// Two figures next to each other.
+export component KpiGrid inherits VerticalLayout {
+    in property <[KpiData]> kpis;
+    in property <int> skip;
+    in property <length> total;
+    property <length> cell: (total - 12px) / 2;
+    spacing: 12px;
+    for row in ceil((kpis.length - skip) / 2): HorizontalLayout {
+        spacing: 12px;
+        for column in 2: Rectangle {
+            property <int> index: root.skip + row * 2 + column;
+            property <KpiData> kpi: root.kpis[self.index];
+            width: root.cell;
+            background: self.index < root.kpis.length ? Theme.card : transparent;
+            border-color: self.index < root.kpis.length ? Theme.line : transparent;
+            border-width: 1px;
+            border-radius: 14px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 3px;
+                alignment: start;
+                Muted { text: kpi.label; wrap: word-wrap; }
+                Label {
+                    text: kpi.value;
+                    font-size: 18px;
+                    font-weight: 600;
+                    color: Theme.tone(kpi.tone);
+                    wrap: word-wrap;
+                }
+                if kpi.sub != "": Muted { text: kpi.sub; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
+component Fact inherits HorizontalLayout {
+    in property <string> name;
+    in property <CellData> cell;
+    spacing: 16px;
+    Muted { text: root.name; font-size: 13px; vertical-alignment: top; horizontal-stretch: 1; }
+    VerticalLayout {
+        max-width: 200px;
+        Label {
+            text: root.cell.text;
+            color: Theme.tone(root.cell.chip ? 0 : root.cell.tone);
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        if root.cell.sub != "": Muted {
+            text: root.cell.sub;
+            color: Theme.tone(root.cell.sub-tone);
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// One row of a table. A tap shows all of its columns.
+export component DataRow inherits VerticalLayout {
+    in property <[ColumnData]> columns;
+    in property <TableRow> item;
+    in property <string> title;
+    // shown before the subtitle
+    in property <CellData> kind;
+    in property <string> subtitle;
+    in property <string> value;
+    in property <int> value-tone;
+    in property <string> side;
+    in property <int> side-tone: 3;
+    in property <bool> last;
+    // the detail rows are lots of a sale instead of transactions
+    in property <bool> lots;
+    property <bool> open;
+
+    Pressable {
+        label: root.title + ", " + root.value;
+        clicked => { root.open = !root.open; }
+        HorizontalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                alignment: center;
+                Label { text: root.title; font-size: 15px; font-weight: 500; overflow: elide; min-width: 0px; }
+                HorizontalLayout {
+                    spacing: 7px;
+                    if root.kind.chip: Chip { text: root.kind.text; tone: root.kind.tone; }
+                    Muted { text: root.subtitle; font-size: 13px; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
+                }
+            }
+            VerticalLayout {
+                spacing: 3px;
+                alignment: center;
+                Label {
+                    text: root.value;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.tone(root.value-tone);
+                    horizontal-alignment: right;
+                }
+                if root.side != "": Muted {
+                    text: root.side;
+                    font-size: 13px;
+                    color: Theme.tone(root.side-tone);
+                    horizontal-alignment: right;
+                }
+            }
+        }
+    }
+    if root.open: Rectangle {
+        background: Theme.bg;
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 12px;
+            padding-bottom: 14px;
+            spacing: 9px;
+            for column[i] in root.columns: VerticalLayout {
+                if root.item.cells[i].text != "" && root.item.cells[i].text != "–": Fact {
+                    name: column.title;
+                    cell: root.item.cells[i];
+                }
+            }
+            if root.item.details.length > 0: Label {
+                text: root.lots ? "Gebruikte aankopen" : "Transacties";
+                font-weight: 600;
+            }
+            for detail in root.item.details: HorizontalLayout {
+                spacing: 12px;
+                Muted {
+                    text: detail.cells[0].text + (root.lots ? "" : " · " + detail.cells[1].text);
+                    font-size: 13px;
+                    horizontal-stretch: 1;
+                }
+                Label {
+                    text: root.lots
+                        ? detail.cells[1].text + " stuks · " + detail.cells[4].text
+                        // a split has no price
+                        : detail.cells[2].text + (detail.cells[3].text == "–" ? "" : " × " + detail.cells[3].text);
+                    color: Theme.tone(root.lots ? detail.cells[4].tone : 0);
+                    font-size: 13px;
+                }
+            }
+            if root.item.detail-note != "": Muted { text: root.item.detail-note; wrap: word-wrap; }
+        }
+    }
+    if !root.last: HorizontalLayout {
+        padding-left: root.open ? 0px : 16px;
+        Rectangle { height: 1px; background: Theme.line; }
+    }
+}
+
+// Every row of a table: the first column on the left, one figure on the right.
+export component DataList inherits VerticalLayout {
+    in property <TableData> data;
+    in property <string> empty-text: "Niets te tonen.";
+    in property <int> value;
+    // the column under the title and the one under the figure, or -1
+    in property <int> under: -1;
+    in property <int> side: -1;
+    if data.rows.length == 0: Body { Muted { text: root.empty-text; wrap: word-wrap; } }
+    for row[i] in data.rows: DataRow {
+        columns: root.data.columns;
+        item: row;
+        title: row.cells[0].text;
+        subtitle: root.under < 0 ? row.cells[0].sub : root.data.columns[root.under].title + " " + row.cells[root.under].text;
+        value: row.cells[root.value].text;
+        value-tone: row.cells[root.value].tone;
+        side: root.side < 0 ? "" : row.cells[root.side].text;
+        side-tone: root.side < 0 || row.cells[root.side].tone == 0 ? 3 : row.cells[root.side].tone;
+        last: i == root.data.rows.length - 1;
+    }
+}
+
+// Linking this phone to the file that the PC shares.
+export component LinkForm inherits VerticalLayout {
+    spacing: 14px;
+    TextField {
+        label: "Code van je pc (typ geen spaties)";
+        placeholder: "24 cijfers";
+        input-type: number;
+        text <=> ShareData.code;
+        accepted => { ShareData.link(); }
+    }
+    if ShareData.status != "" && ShareData.status-error: ErrorText { text: ShareData.status; }
+    Button {
+        primary: true;
+        enabled: !ShareData.busy;
+        text: ShareData.busy ? "Bezig…" : "Kies het bestand";
+        clicked => { ShareData.link(); }
+    }
+}

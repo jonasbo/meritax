@@ -12,7 +12,9 @@ use super::charts::show_growth;
 use super::{Controller, convert, today};
 use crate::view::transactions::{Filter, Kind, entries, years};
 use crate::view::{self, Table, charts, import, portfolio, simulate, tax};
-use crate::{AppData, MainWindow, PortfolioData, SimData, TaxData, TxData, csv, errors, format};
+use crate::{
+    AppData, MainWindow, PortfolioData, SimData, TaxData, TxData, csv, errors, format, platform,
+};
 
 /// How many countries the dashboard lists.
 const COUNTRIES: usize = 8;
@@ -182,11 +184,11 @@ impl Controller {
 
     pub(super) fn import_file(&self) {
         let Some(ui) = self.window() else { return };
-        let picked = rfd::FileDialog::new()
-            .set_title("Importeer transacties.json")
-            .add_filter("JSON", &["json"])
-            .set_parent(&ui.window().window_handle())
-            .pick_file();
+        let picked = platform::pick_file(
+            ui.window(),
+            "Importeer transacties.json",
+            ("JSON", &["json"]),
+        );
         if let Some(path) = picked {
             self.import(&path);
         }
@@ -237,12 +239,13 @@ impl Controller {
             let state = self.state();
             csv::export(&state.data.portfolio, &state.data.report)
         };
-        let picked = rfd::FileDialog::new()
-            .set_title("CSV exporteren")
-            .set_file_name(format!("meritax-{}.csv", today().format("%Y-%m-%d")))
-            .add_filter("CSV", &["csv"])
-            .set_parent(&ui.window().window_handle())
-            .save_file();
+        let picked = platform::save_file(
+            ui.window(),
+            "CSV exporteren",
+            ("CSV", &["csv"]),
+            &format!("meritax-{}.csv", today().format("%Y-%m-%d")),
+            None,
+        );
         let Some(path) = picked else { return };
         let result = std::fs::write(&path, text);
         view.set_status_error(result.is_err());

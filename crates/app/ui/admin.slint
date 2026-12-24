@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Label, Muted, Button, Card, Page, Field, TextField, ChoiceField, ErrorText, ErrorBanner } from "widgets.slint";
 import { Table, TableData } from "table.slint";
 import { SettingsCard } from "settings.slint";
+import { ShareCard } from "share.slint";
 import { CheckBox } from "std-widgets.slint";
 
 export global AdminData {
@@ -627,6 +628,7 @@ export component AdminScreen inherits Page {
             spacing: 16px;
             alignment: start;
             SettingsCard { }
+            ShareCard { }
             PeopleCard { }
             YearsCard { }
         }
@@ -640,6 +642,7 @@ export component AdminScreen inherits Page {
         }
     }
     if !root.wide: SettingsCard { }
+    if !root.wide: ShareCard { }
     if !root.wide: PeopleCard { }
     if !root.wide: EtfCard { }
     if !root.wide: PriceCard { }

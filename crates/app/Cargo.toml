@@ -1,6 +1,6 @@
 [package]
 name = "meritax-app"
-description = "meritax desktop interface"
+description = "meritax interface for Windows and Android"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,14 +16,26 @@ meritax-core.workspace = true
 meritax-store.workspace = true
 chrono.workspace = true
 rust_decimal.workspace = true
-slint = { version = "1.19", features = ["raw-window-handle-06"] }
-rfd = "0.18"
 rust_decimal_macros.workspace = true
 calamine = { version = "0.40.0", features = ["chrono"] }
 csv = "1.4.0"
 encoding_rs = "0.8.44"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.19", features = ["raw-window-handle-06"] }
+rfd = "0.18"
 # The same version as vpk in the Windows workflow.
 velopack = "=1.2.161"
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-android-activity-06",
+] }
+jni = "0.22"
+serde_json = "1"
+ureq = { version = "3", features = ["json"] }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"

@@ -2,6 +2,8 @@ import { Theme } from "theme.slint";
 import { ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
 
 export global Ui {
+    // on a phone: larger targets for a finger
+    in-out property <bool> touch;
     // While a dialog is open, everything behind it is disabled.
     in-out property <bool> modal;
     // Keyboard focus asks the page to scroll an item into view.
@@ -85,7 +87,7 @@ export component Button inherits Pressable {
     label: text;
     // an accent ring would not show on the accent background
     ring: primary ? Theme.text : Theme.accent;
-    height: 30px;
+    height: Ui.touch ? 48px : 30px;
     min-width: self.preferred-width;
     border-radius: 6px;
     background: primary ? Theme.accent : self.hover && flat ? Theme.chip : flat ? transparent : Theme.bg;
@@ -97,7 +99,7 @@ export component Button inherits Pressable {
         padding-right: root.pad;
         Label {
             text: root.text;
-            font-size: 13px;
+            font-size: Ui.touch ? 15px : 13px;
             color: root.text-color;
             horizontal-alignment: center;
         }
@@ -216,10 +218,12 @@ export component TextField inherits Field {
     in-out property <string> text <=> input.text;
     in property <bool> enabled <=> input.enabled;
     in property <string> placeholder <=> input.placeholder-text;
+    in property <InputType> input-type <=> input.input-type;
     callback edited();
     callback accepted();
     forward-focus: input;
     input := LineEdit {
+        min-height: Ui.touch ? 46px : 32px;
         changed has-focus => {
             if (self.has-focus) { Ui.reveal(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
@@ -235,6 +239,7 @@ export component ChoiceField inherits Field {
     callback selected();
     forward-focus: combo;
     combo := ComboBox {
+        min-height: Ui.touch ? 46px : 32px;
         changed has-focus => {
             if (self.has-focus) { Ui.reveal(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }

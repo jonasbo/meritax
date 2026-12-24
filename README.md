@@ -1,6 +1,6 @@
 # meritax
 
-A Windows desktop app that tracks an ETF portfolio and calculates the Belgian capital gains tax that started in 2026. It is written in Rust, with a Dutch interface.
+A Windows desktop app that tracks an ETF portfolio and calculates the Belgian capital gains tax that started in 2026, with an Android app that shows the same portfolio on your phone. It is written in Rust, with a Dutch interface.
 
 It is a calculation aid, not tax advice.
 
@@ -29,9 +29,21 @@ Download [the installer](https://github.com/jonasbo/meritax/releases/latest/down
 
 When there is a newer version, a button at the top of the app leads to "Over", where you install it. Your database stays where it is when you update or uninstall.
 
+## On your phone
+
+The Android app shows what you enter on your PC. It has the dashboard, positions, transactions and tax, and it can simulate a sale, plan the year end, advise on a deposit and project growth. Entering and changing transactions happens on the PC. It needs Android 9 or later.
+
+1. On the phone, download the `.apk` file from the [releases](https://github.com/jonasbo/meritax/releases) and open it. Android asks once whether your browser may install apps.
+2. On the PC, go to "Beheer", "Delen met je telefoon", and choose a folder that your phone can also see, such as one in OneDrive or Google Drive.
+3. On the phone, type the code that the PC shows and choose the file `meritax-telefoon.mtx`.
+
+The PC writes the file again after every change. The phone reads it when the app opens, every five minutes while it is open, and when you tap the refresh button. It keeps its own copy, so it also works without a connection, and gets prices itself.
+
+The file is encrypted with XChaCha20-Poly1305. Its key comes from the random code of 24 digits, which only your two devices have, so the cloud service can't read your portfolio. "Stoppen en bestand verwijderen" ends the sharing; sharing again makes a new code.
+
 ## Your data
 
-Everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. Three services are asked for data, and nothing else leaves your computer:
+Unless you share it with your phone, everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. Three services are asked for data, and nothing else leaves your computer:
 
 - Updating prices sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices and share splits. This happens at the start, then every 15 minutes, and when you click "Koersen bijwerken".
 - When a dollar transaction has no exchange rate, the app sends its date to the European Central Bank to get the rate. This also happens at the start of the app, while you fill in the form and while you check a bank file.
@@ -92,11 +104,24 @@ To check whether an old `transacties.json` imports cleanly, without storing or p
 cargo run -p meritax-store --example check_import -- path\to\transacties.json
 ```
 
+The Android app also needs JDK 21, the Android SDK with platform 36 and NDK 30.0.16248370, and:
+
+```
+rustup target add aarch64-linux-android
+cargo install cargo-ndk
+cd android
+./gradlew assembleRelease
+```
+
+For the emulator on a PC, add `-Pmeritax.abis=x86_64` and that Rust target. To see the phone screens without Android, run the `screenshots` example as its first lines explain.
+
 ## Release
 
 Raise `version` in `Cargo.toml` and merge that into `main`. The Windows workflow tests the installer and an update, and publishes a [GitHub release](https://github.com/jonasbo/meritax/releases) if that version has none yet. Installed apps find it at their next start.
 
 [Velopack](https://velopack.io) makes the installer and the update package. Its package ID is `MeritaxApp` and must not become `meritax`: Velopack installs into `%LOCALAPPDATA%\<package ID>` and empties that folder when it installs or uninstalls, and `%LOCALAPPDATA%\meritax` holds the database.
+
+The release also has the Android app. It is signed with the secrets `ANDROID_KEYSTORE` (a Java keystore with a key named `meritax`, in base64) and `ANDROID_KEYSTORE_PASSWORD`; without them nothing is released. Keep that keystore safe: Android refuses an update that is signed with another key.
 
 ## Icon
 
@@ -107,8 +132,10 @@ Raise `version` in `Cargo.toml` and merge that into `main`. The Windows workflow
 | Crate | Job |
 | --- | --- |
 | `crates/core` | Tax engine, without any input or output |
-| `crates/store` | SQLite, import and prices |
-| `crates/app` | Slint interface |
+| `crates/store` | SQLite, import, prices and the encrypted copy for the phone |
+| `crates/app` | Slint interface, for the desktop and the phone |
+| `crates/android` | Where Android starts the interface |
+| `android` | Gradle project that makes the Android app |
 
 ## Licence
 

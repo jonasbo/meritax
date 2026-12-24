@@ -1,0 +1,52 @@
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Card, ErrorText } from "widgets.slint";
+
+// The encrypted copy for the phone. The PC writes it, the phone reads it.
+export global ShareData {
+    in-out property <bool> on;
+    in-out property <string> file;
+    in-out property <string> code;
+    in-out property <string> status;
+    in-out property <bool> status-error;
+    // the phone is reading the file
+    in-out property <bool> busy;
+    // on the PC
+    callback start();
+    callback stop();
+    // on the phone
+    callback link();
+    callback received();
+}
+
+export component ShareCard inherits Card {
+    title: "Delen met je telefoon";
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        if !ShareData.on: Label {
+            text: "Bewaar een versleutelde kopie in een map die ook je telefoon ziet, zoals OneDrive of Google Drive. Zonder de code kan niemand ze lezen, ook de clouddienst niet.";
+            wrap: word-wrap;
+        }
+        if ShareData.on: VerticalLayout {
+            spacing: 4px;
+            Muted { text: "Typ deze code op je telefoon en kies daar het bestand"; wrap: word-wrap; }
+            Label { text: ShareData.code; font-size: 20px; font-weight: 600; }
+        }
+        if ShareData.on: VerticalLayout {
+            spacing: 4px;
+            Muted { text: "Bestand, bij elke wijziging bijgewerkt"; }
+            Label { text: ShareData.file; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                primary: !ShareData.on;
+                text: ShareData.on ? "Stoppen en bestand verwijderen" : "Kies een map…";
+                clicked => {
+                    if (ShareData.on) { ShareData.stop(); } else { ShareData.start(); }
+                }
+            }
+        }
+        if ShareData.status != "" && ShareData.status-error: ErrorText { text: ShareData.status; }
+    }
+}

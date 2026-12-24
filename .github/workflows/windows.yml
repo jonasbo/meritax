@@ -1,4 +1,4 @@
-name: Windows
+name: Windows and Android
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: build-${{ github.ref }}
   # On main a run may be publishing a release.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -73,9 +73,59 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NDK: 30.0.16248370
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy --target aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      # Gradle 8 does not run on the newest Java
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;$NDK" > /dev/null
+      - name: Read the signing key
+        # Pull requests from forks and copies of this repository have no key.
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        if: github.ref == 'refs/heads/main'
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/meritax.jks"
+            echo "MERITAX_KEYSTORE=$RUNNER_TEMP/meritax.jks" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REPOSITORY" = jonasbo/meritax ]; then
+            echo "::error::The secret ANDROID_KEYSTORE is missing, so the release would have no Android app."
+            exit 1
+          fi
+      - name: Check the Rust code for Android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK" ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK" ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          cargo ndk -t arm64-v8a -P 28 clippy --release --locked -p meritax-android -p meritax-app --lib -- -D warnings
+      - name: Build the app
+        env:
+          MERITAX_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          (cd android && ./gradlew --no-daemon assembleRelease)
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "meritax-android").version')
+          mkdir dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/meritax-$version.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          # an app with another key can't update the released one
+          name: ${{ env.MERITAX_KEYSTORE && 'meritax-android' || 'meritax-android-test' }}
+          path: dist
+          if-no-files-found: error
+
   # Publishes a version that has no release yet, so raising the version on main makes a release.
   release:
-    needs: build
+    needs: [build, android]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -90,6 +140,12 @@ jobs:
         with:
           name: meritax-setup
           path: dist
+      # Left out while there is no signing key: such an app could never be updated.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: meritax-android
+          path: dist
+          merge-multiple: true
       - name: Publish a new version
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
