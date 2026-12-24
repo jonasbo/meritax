@@ -13,3 +13,8 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "android")'.dependencies]
 meritax-app.workspace = true
 slint = { version = "1.19", default-features = false, features = ["backend-android-activity-06"] }
+
+# The workspace forbids unsafe code, which allows no exceptions. Android has to find
+# `android_main` by its name, and exporting that name is the one exception here.
+[lints.rust]
+unsafe_code = "deny"

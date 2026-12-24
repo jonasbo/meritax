@@ -57,6 +57,7 @@ val buildRust by tasks.registering(Exec::class) {
     doFirst { delete(rustOutput) }
     environment("ANDROID_HOME", android.sdkDirectory)
     environment("ANDROID_NDK_HOME", android.ndkDirectory)
+    environment("ANDROID_NDK_ROOT", android.ndkDirectory)
     // Slint's build looks for this; cargo-ndk points it to the oldest version supported instead
     environment("ANDROID_JAR", android.sdkDirectory.resolve("platforms/android-36/android.jar"))
     commandLine(

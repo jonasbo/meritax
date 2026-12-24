@@ -4,6 +4,7 @@
 use meritax_app::{controller, platform};
 use slint::android::AndroidApp;
 
+#[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     let folder = app.internal_data_path();

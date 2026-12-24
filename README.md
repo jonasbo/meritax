@@ -104,7 +104,7 @@ To check whether an old `transacties.json` imports cleanly, without storing or p
 cargo run -p meritax-store --example check_import -- path\to\transacties.json
 ```
 
-The Android app also needs a JDK, the Android SDK with platform 36 and NDK 30.0.16248370, and:
+The Android app also needs JDK 21, the Android SDK with platform 36 and NDK 30.0.16248370, and:
 
 ```
 rustup target add aarch64-linux-android
