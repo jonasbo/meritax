@@ -100,6 +100,9 @@ jobs:
           if [ -n "$KEYSTORE" ]; then
             base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/meritax.jks"
             echo "MERITAX_KEYSTORE=$RUNNER_TEMP/meritax.jks" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REPOSITORY" = jonasbo/meritax ]; then
+            echo "::error::The secret ANDROID_KEYSTORE is missing, so the release would have no Android app."
+            exit 1
           fi
       - name: Check the Rust code for Android
         run: |

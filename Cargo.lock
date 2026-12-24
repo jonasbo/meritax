@@ -3114,7 +3114,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-android"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "meritax-app",
  "slint",
@@ -3122,7 +3122,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-app"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "calamine",
  "chrono",
@@ -3148,7 +3148,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-core"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "rust_decimal",
@@ -3158,7 +3158,7 @@ dependencies = [
 
 [[package]]
 name = "meritax-store"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "chacha20poly1305",
  "chrono",

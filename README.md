@@ -121,7 +121,7 @@ Raise `version` in `Cargo.toml` and merge that into `main`. The Windows workflow
 
 [Velopack](https://velopack.io) makes the installer and the update package. Its package ID is `MeritaxApp` and must not become `meritax`: Velopack installs into `%LOCALAPPDATA%\<package ID>` and empties that folder when it installs or uninstalls, and `%LOCALAPPDATA%\meritax` holds the database.
 
-The release also has the Android app, if the repository has the secrets `ANDROID_KEYSTORE` (a Java keystore with a key named `meritax`, in base64) and `ANDROID_KEYSTORE_PASSWORD`. Keep that keystore safe: Android refuses an update that is signed with another key.
+The release also has the Android app. It is signed with the secrets `ANDROID_KEYSTORE` (a Java keystore with a key named `meritax`, in base64) and `ANDROID_KEYSTORE_PASSWORD`; without them nothing is released. Keep that keystore safe: Android refuses an update that is signed with another key.
 
 ## Icon
 
