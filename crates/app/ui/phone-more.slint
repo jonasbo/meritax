@@ -1,0 +1,443 @@
+import { AppData } from "app.slint";
+import { Theme } from "theme.slint";
+import { Label, Muted, Button, Pressable, TextField, ChoiceField, ErrorText } from "widgets.slint";
+import { AboutSlint, CheckBox } from "std-widgets.slint";
+import { GrowthPlot, LegendKey } from "charts.slint";
+import { SimData } from "simulate.slint";
+import { PlanData, PlanNotes } from "plan.slint";
+import { MixData } from "mix.slint";
+import { OutlookData } from "outlook.slint";
+import { AboutData, UpdateData } from "about.slint";
+import { SettingsData } from "settings.slint";
+import { ShareData } from "share.slint";
+import { PhonePage, Section, Body, KpiGrid, DataList, LinkForm } from "phone-parts.slint";
+
+component MenuRow inherits Pressable {
+    in property <int> screen;
+    in property <string> text;
+    in property <string> note;
+    in property <string> icon;
+    in property <bool> last;
+    label: text;
+    height: 68px;
+    clicked => { AppData.show(screen); }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 38px;
+                height: 38px;
+                border-radius: 10px;
+                background: Theme.accent-soft;
+                Path {
+                    width: 22px;
+                    height: 22px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: root.icon;
+                    stroke: Theme.accent;
+                    stroke-width: 1.6px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Label { text: root.text; font-size: 15px; font-weight: 500; }
+            Muted { text: root.note; overflow: elide; min-width: 0px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Path {
+                width: 8px;
+                height: 14px;
+                viewbox-width: 8;
+                viewbox-height: 14;
+                commands: "M1 1l6 6l-6 6";
+                stroke: Theme.muted;
+                stroke-width: 1.6px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+            }
+        }
+    }
+    if !root.last: Rectangle {
+        x: 68px;
+        y: parent.height - 1px;
+        width: parent.width - self.x;
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+export component MorePage inherits PhonePage {
+    Section {
+        MenuRow {
+            screen: 3;
+            text: "Verkoop simuleren";
+            note: "Wat houd je over na belasting?";
+            icon: "M5 3h14v18H5z M8 7h8 M8 12h2 M14 12h2 M8 16h2 M14 16h2";
+        }
+        MenuRow {
+            screen: 8;
+            text: "Jaareinde plannen";
+            note: "Je vrijstelling benutten";
+            icon: "M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4 M9 15l2 2l4 -4";
+        }
+        MenuRow {
+            screen: 6;
+            text: "Doelmix";
+            note: "Wat koop je met je volgende inleg?";
+            icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18 M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0 -8 M12 12v0.3";
+        }
+        MenuRow {
+            screen: 7;
+            text: "Toekomst";
+            note: "Verwachte groei na belasting";
+            icon: "M4 19c6 0 11 -4 14 -12 M13 7h5v5 M4 5v14h16";
+            last: true;
+        }
+    }
+    Section {
+        MenuRow {
+            screen: 12;
+            text: "Instellingen";
+            note: ShareData.on ? "Gekoppeld met je pc" : "Niet gekoppeld";
+            icon: "M4 7h9 M18 7h2 M13 5h5v4h-5z M4 17h2 M11 17h9 M6 15h5v4H6z";
+        }
+        MenuRow {
+            screen: 5;
+            text: "Over";
+            note: UpdateData.version != "" ? "Versie " + UpdateData.version + " is beschikbaar" : "Versie " + AboutData.version;
+            icon: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18 M12 11v5 M12 7.5v0.3";
+            last: true;
+        }
+    }
+}
+
+export component SimulatePage inherits PhonePage {
+    Section {
+        title: "Wat als je verkoopt?";
+        note: "er wordt niets opgeslagen";
+        Body {
+            ChoiceField {
+                label: "Rekening en ETF";
+                model: SimData.positions;
+                index <=> SimData.position;
+                selected => { SimData.position-changed(); }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                TextField {
+                    label: "Aantal";
+                    text <=> SimData.quantity;
+                    edited => { SimData.edited(); }
+                    accepted => { SimData.calculate(); }
+                }
+                TextField {
+                    label: "Prijs per stuk (EUR)";
+                    text <=> SimData.price;
+                    edited => { SimData.edited(); }
+                    accepted => { SimData.calculate(); }
+                }
+            }
+            TextField {
+                label: "Datum";
+                placeholder: "dd/mm/jjjj";
+                text <=> SimData.date;
+                edited => { SimData.edited(); }
+                accepted => { SimData.calculate(); }
+            }
+            if SimData.hint != "": Muted { text: SimData.hint; wrap: word-wrap; }
+            if SimData.error != "": ErrorText { text: SimData.error; }
+            Button {
+                primary: true;
+                text: "Bereken";
+                enabled: SimData.positions.length > 0;
+                clicked => { SimData.calculate(); }
+            }
+        }
+    }
+    if SimData.has-result: KpiGrid { total: root.width - 28px; kpis: SimData.kpis; }
+    if SimData.has-result && SimData.note != "": Muted { text: SimData.note; wrap: word-wrap; }
+    if SimData.has-result: Section {
+        title: "Gebruikte aankopen";
+        DataList { data: SimData.lots; value: 4; under: 1; }
+    }
+    if SimData.has-result: Section {
+        title: "Per eigenaar, inclusief deze verkoop";
+        DataList { data: SimData.owners; value: 4; under: 3; }
+    }
+}
+
+component PlanInput inherits TextField {
+    edited => { PlanData.edited(); }
+    accepted => { PlanData.calculate(); }
+}
+
+export component PlanPage inherits PhonePage {
+    Section {
+        title: "Vrijstelling benutten voor het jaareinde";
+        note: "er wordt niets opgeslagen of besteld";
+        Body {
+            PlanInput { label: "Datum van de orders"; placeholder: "dd/mm/jjjj"; text <=> PlanData.date; }
+            PlanInput { label: "Kosten broker per order (EUR)"; placeholder: "0"; text <=> PlanData.fee; }
+            PlanInput { label: "Verschil bied- en laatkoers (%)"; placeholder: "0"; text <=> PlanData.spread; }
+            PlanInput { label: "Marge voor koersstijging (%)"; placeholder: "0"; text <=> PlanData.margin; }
+            if PlanData.error != "": ErrorText { text: PlanData.error; }
+            Button {
+                primary: true;
+                text: "Bereken";
+                clicked => { PlanData.calculate(); }
+            }
+        }
+    }
+    if PlanData.has-result: Section {
+        title: PlanData.verdict;
+        Body {
+            Label { text: PlanData.explanation; wrap: word-wrap; }
+            if PlanData.warnings != "": Muted { text: PlanData.warnings; wrap: word-wrap; }
+        }
+    }
+    if PlanData.has-result: KpiGrid { total: root.width - 28px; kpis: PlanData.kpis; }
+    if PlanData.has-result: Section {
+        title: "Verkopen en terugkopen";
+        note: "per rij één verkoop en één aankoop van evenveel stuks";
+        DataList { data: PlanData.orders; value: 3; under: 1; side: 4; empty-text: "Geen orders die de moeite lonen."; }
+    }
+    if PlanData.has-result: Section {
+        title: "Vrijstelling per persoon";
+        DataList { data: PlanData.owners; value: 3; under: 2; }
+    }
+    if PlanData.has-result && PlanData.skipped-count > 0: Section {
+        title: "Niet in het plan";
+        Body {
+            for row in PlanData.skipped.rows: VerticalLayout {
+                spacing: 2px;
+                Label { text: row.cells[0].text; font-weight: 500; wrap: word-wrap; }
+                Muted { text: row.cells[1].text; wrap: word-wrap; }
+            }
+        }
+    }
+    PlanNotes { }
+}
+
+export component MixPage inherits PhonePage {
+    Section {
+        title: "Nu en je doel";
+        note: MixData.has-target ? "balk = nu, streepje = doel" : "Een doel stel je in op je pc.";
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 8px;
+            spacing: 16px;
+            for line[i] in MixData.lines: VerticalLayout {
+                spacing: 7px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Label { text: line.name; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+                    if MixData.has-target: Muted {
+                        text: "doel " + (MixData.targets[i] == "" ? "0" : MixData.targets[i]) + " %";
+                        font-size: 13px;
+                    }
+                    Label { text: line.now; font-weight: 600; width: 58px; horizontal-alignment: right; }
+                }
+                Rectangle {
+                    height: 18px;
+                    Rectangle { height: 10px; border-radius: 5px; background: Theme.chip; }
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * clamp(line.bar, 0, 1);
+                        height: 10px;
+                        border-radius: 5px;
+                        background: Theme.series(i);
+                    }
+                    if MixData.has-target && line.target-at > 0: Rectangle {
+                        x: clamp(parent.width * line.target-at - 1.5px, 0px, parent.width - 3px);
+                        width: 3px;
+                        height: 18px;
+                        border-radius: 1.5px;
+                        background: Theme.text;
+                    }
+                }
+                HorizontalLayout {
+                    Muted { text: line.value; horizontal-stretch: 1; }
+                    if MixData.has-target: Muted {
+                        text: line.difference + (line.after == "" ? "" : " · na inleg " + line.after);
+                        color: Theme.tone(line.tone == 0 ? 3 : line.tone);
+                    }
+                }
+            }
+        }
+    }
+    if MixData.has-target: Section {
+        title: "Volgende inleg";
+        note: "wat kopen om dichter bij je doel te komen, zonder te verkopen";
+        VerticalLayout {
+            Body {
+                HorizontalLayout {
+                    spacing: 12px;
+                    TextField {
+                        label: "Bedrag (EUR)";
+                        placeholder: "bv. 1000";
+                        text <=> MixData.deposit;
+                        edited => { MixData.deposit-edited(); }
+                    }
+                    ChoiceField {
+                        label: "Hoogstens";
+                        model: ["1 ETF", "2 ETF's", "3 ETF's"];
+                        index <=> MixData.max-orders;
+                        selected => { MixData.deposit-edited(); }
+                    }
+                }
+                if MixData.deposit-error != "": ErrorText { text: MixData.deposit-error; }
+            }
+            if MixData.has-advice: DataList { data: MixData.orders; value: 3; under: 1; side: 4; }
+            if MixData.has-advice: Body { Muted { text: MixData.summary; wrap: word-wrap; } }
+        }
+    }
+}
+
+export component OutlookPage inherits PhonePage {
+    Section {
+        title: "Wat verwacht je?";
+        note: "vertrekt van de huidige waarde van je portefeuille";
+        Body {
+            HorizontalLayout {
+                spacing: 12px;
+                TextField { label: "Inleg per maand"; placeholder: "bv. 250"; text <=> OutlookData.monthly; edited => { OutlookData.edited(); } }
+                TextField { label: "Aantal jaren"; text <=> OutlookData.years; edited => { OutlookData.edited(); } }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                TextField { label: "Rendement per jaar (%)"; text <=> OutlookData.yearly-return; edited => { OutlookData.edited(); } }
+                TextField { label: "Inflatie per jaar (%)"; text <=> OutlookData.inflation; edited => { OutlookData.edited(); } }
+            }
+            if OutlookData.error != "": ErrorText { text: OutlookData.error; }
+        }
+    }
+    if OutlookData.has-result: KpiGrid { total: root.width - 28px; kpis: OutlookData.kpis; }
+    if OutlookData.has-result: Section {
+        title: "Verwachte groei";
+        note: OutlookData.chart.since;
+        VerticalLayout {
+            padding: 14px;
+            padding-top: 6px;
+            spacing: 8px;
+            GrowthPlot {
+                height: 230px;
+                axis: 76px;
+                name: "Verwachte groei na belasting";
+                chart: OutlookData.chart;
+                hovered <=> OutlookData.hovered;
+                value-label: "Na belasting";
+                invested-label: "Begin en inleg";
+                gain-label: "Groei na belasting";
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: center;
+                LegendKey { text: "Na belasting"; ink: Theme.accent; }
+                LegendKey { text: "Begin en inleg"; ink: Theme.faint; }
+            }
+        }
+    }
+    if OutlookData.has-result: Section {
+        title: "Als het rendement anders uitvalt";
+        note: "waarde na belasting";
+        DataList { data: OutlookData.scenarios; value: 3; under: 4; }
+    }
+    if OutlookData.has-result: Section {
+        title: "Verloop";
+        note: "waarde na belasting";
+        DataList { data: OutlookData.table; value: 4; under: 1; }
+    }
+    if OutlookData.has-result: Muted { text: OutlookData.note; wrap: word-wrap; }
+}
+
+export component SettingsPage inherits PhonePage {
+    Section {
+        title: "Koppeling met je pc";
+        Body {
+            Label {
+                text: ShareData.on
+                    ? "Deze telefoon leest het bestand dat meritax op je pc bijhoudt, bij het openen en daarna om de vijf minuten."
+                    : "Deze telefoon is niet gekoppeld. Je ziet de laatst opgehaalde portefeuille.";
+                wrap: word-wrap;
+            }
+            if !ShareData.on: LinkForm { }
+            if ShareData.on && ShareData.status != "" && ShareData.status-error: ErrorText { text: ShareData.status; }
+            if ShareData.on: Button {
+                text: "Koppeling verbreken";
+                clicked => { ShareData.stop(); }
+            }
+        }
+    }
+    Section {
+        title: "Koersen";
+        Body {
+            CheckBox {
+                text: "automatisch bijwerken";
+                checked <=> SettingsData.automatic;
+                toggled => { SettingsData.refresh-edited(); }
+            }
+            TextField {
+                label: "Aantal minuten (minstens 15)";
+                enabled: SettingsData.automatic;
+                text <=> SettingsData.interval;
+                edited => { SettingsData.refresh-edited(); }
+            }
+            if SettingsData.error != "": ErrorText { text: SettingsData.error; }
+        }
+    }
+}
+
+export component AboutPage inherits PhonePage {
+    Section {
+        title: "meritax " + AboutData.version;
+        Body {
+            Label {
+                text: "meritax houdt je ETF-portefeuille bij en rekent de Belgische meerwaardebelasting uit.";
+                wrap: word-wrap;
+            }
+            Label {
+                text: "Dit is geen fiscaal advies. Controleer de cijfers vóór je ze gebruikt.";
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Section {
+        title: "Updates";
+        Body {
+            Label {
+                text: UpdateData.version != ""
+                    ? "Versie " + UpdateData.version + " is beschikbaar. Download het bestand dat eindigt op .apk en open het."
+                    : "meritax zoekt elke dag naar een nieuwe versie op GitHub.";
+                wrap: word-wrap;
+            }
+            Button {
+                primary: UpdateData.version != "";
+                enabled: !UpdateData.busy;
+                text: UpdateData.busy ? "Bezig…" : UpdateData.version != "" ? "Naar de download" : "Zoek updates";
+                clicked => {
+                    if (UpdateData.version != "") { UpdateData.install(); } else { UpdateData.check(); }
+                }
+            }
+            if UpdateData.status != "": Label {
+                text: UpdateData.status;
+                color: UpdateData.status-error ? Theme.neg : Theme.pos;
+                wrap: word-wrap;
+            }
+        }
+    }
+    Section {
+        title: "Gemaakt met Slint";
+        Body { AboutSlint { height: 150px; } }
+    }
+}

@@ -25,6 +25,23 @@ export global PlanData {
     }
 }
 
+export component PlanNotes inherits Card {
+    title: "Wat nog onzeker is";
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 12px;
+        spacing: 6px;
+        Label {
+            wrap: word-wrap;
+            text: "Volgens circulaire 2026/C/74 (nr. 101) kies je zelf wanneer je winst neemt en is de vrijstellingen optimaal benutten geen misbruik. Over meteen terugkopen van dezelfde ETF vonden we geen uitdrukkelijke regel, maar de volledige tekst is nog niet nagelezen.";
+        }
+        Label {
+            wrap: word-wrap;
+            text: "De datum van uitvoering telt, niet die van de betaling. Wacht niet tot 31 december: dan zijn niet alle beurzen open. Houdt je bank de belasting zelf in, dan doet ze dat zonder je vrijstelling en vraag je het bedrag terug in je aangifte.";
+        }
+    }
+}
+
 component Input inherits TextField {
     edited => { PlanData.edited(); }
     accepted => { PlanData.calculate(); }
@@ -90,20 +107,5 @@ export component PlanScreen inherits Page {
         title: "Niet in het plan";
         Table { data: PlanData.skipped; }
     }
-    Card {
-        title: "Wat nog onzeker is";
-        VerticalLayout {
-            padding: 16px;
-            padding-top: 12px;
-            spacing: 6px;
-            Label {
-                wrap: word-wrap;
-                text: "Volgens circulaire 2026/C/74 (nr. 101) kies je zelf wanneer je winst neemt en is de vrijstellingen optimaal benutten geen misbruik. Over meteen terugkopen van dezelfde ETF vonden we geen uitdrukkelijke regel, maar de volledige tekst is nog niet nagelezen.";
-            }
-            Label {
-                wrap: word-wrap;
-                text: "De datum van uitvoering telt, niet die van de betaling. Wacht niet tot 31 december: dan zijn niet alle beurzen open. Houdt je bank de belasting zelf in, dan doet ze dat zonder je vrijstelling en vraag je het bedrag terug in je aangifte.";
-            }
-        }
-    }
+    PlanNotes { }
 }

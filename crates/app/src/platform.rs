@@ -1,5 +1,14 @@
-//! The few things that need Windows itself. Other systems get stand-ins, so the app can be
-//! developed and tested there.
+//! The few things that need Windows or Android itself. Other systems get stand-ins, so the app
+//! can be developed and tested there.
+
+#[cfg(target_os = "android")]
+mod android;
+
+#[cfg(target_os = "android")]
+pub use android::*;
+
+#[cfg(not(target_os = "android"))]
+pub use desktop::*;
 
 #[cfg(windows)]
 pub use win::*;
@@ -9,6 +18,58 @@ pub use dev::*;
 
 /// Starts without a window, as Windows does at sign-in.
 pub const TRAY_ARGUMENT: &str = "--tray";
+
+/// A name for a kind of file, and its extensions.
+pub type FileKind<'a> = (&'a str, &'a [&'a str]);
+
+#[cfg(not(target_os = "android"))]
+mod desktop {
+    use std::io;
+    use std::path::{Path, PathBuf};
+
+    use super::FileKind;
+
+    /// Whether this is the phone app: it shows what the PC shares and changes nothing.
+    pub const PHONE: bool = false;
+
+    /// Asks which file to open.
+    pub fn pick_file(window: &slint::Window, title: &str, kind: FileKind) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title(title)
+            .add_filter(kind.0, kind.1)
+            .set_parent(&window.window_handle())
+            .pick_file()
+    }
+
+    /// Asks where to save a file, starting in `folder`.
+    pub fn save_file(
+        window: &slint::Window,
+        title: &str,
+        kind: FileKind,
+        name: &str,
+        folder: Option<&Path>,
+    ) -> Option<PathBuf> {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(title)
+            .add_filter(kind.0, kind.1)
+            .set_file_name(name)
+            .set_parent(&window.window_handle());
+        if let Some(folder) = folder {
+            dialog = dialog.set_directory(folder);
+        }
+        dialog.save_file()
+    }
+
+    /// Asks for the shared file. The phone screens can be tried out here with a path in
+    /// `MERITAX_SHARED`.
+    pub fn pick_shared_file() -> io::Result<Option<String>> {
+        Ok(std::env::var("MERITAX_SHARED").ok())
+    }
+
+    pub fn read_shared_file(file: &str) -> io::Result<Vec<u8>> {
+        std::fs::read(file)
+    }
+}
 
 #[cfg(windows)]
 mod win {

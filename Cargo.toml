@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/store", "crates/app"]
+members = ["crates/core", "crates/store", "crates/app", "crates/android"]
+# crates/android only builds for Android
+default-members = ["crates/core", "crates/store", "crates/app"]
 
 [workspace.package]
 version = "0.2.2"
@@ -11,6 +13,7 @@ publish = false
 [workspace.dependencies]
 meritax-core = { path = "crates/core" }
 meritax-store = { path = "crates/store" }
+meritax-app = { path = "crates/app" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rust_decimal = "1.43"
 rust_decimal_macros = "1.40"

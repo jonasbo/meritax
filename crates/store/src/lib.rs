@@ -6,11 +6,13 @@ mod old_file;
 mod prices;
 mod rates;
 mod schema;
+mod share;
 mod sql;
 mod store;
 
 pub use import::{ImportReport, PositionCheck, import_transacties};
 pub use prices::{Close, PriceError, PriceFailure, PriceRefresh, fetch_prices};
+pub use share::{Shared, fingerprint, new_share_code, read_share_code};
 pub use store::*;
 
 use thiserror::Error;
@@ -43,6 +45,10 @@ pub enum StoreError {
     ImportMismatch(String),
     #[error("the database has schema version {0}, newer than this app understands")]
     NewerSchema(usize),
+    #[error("the code does not fit the shared file, or the file is incomplete")]
+    ShareCode,
+    #[error("this is not a file shared by meritax")]
+    NotShared,
     #[error("{0}")]
     Invalid(String),
 }

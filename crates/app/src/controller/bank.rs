@@ -13,7 +13,7 @@ use crate::bank::mapping::{Mapping, PARTS};
 use crate::bank::review::{Choice, Decisions, Review, Unknown, review};
 use crate::bank::sheet::{self, Sheet};
 use crate::view::bank as view;
-use crate::{BankChoice, BankChoices, BankData, MainWindow, errors};
+use crate::{BankChoice, BankChoices, BankData, MainWindow, errors, platform};
 
 /// The file being imported.
 pub(super) struct Import {
@@ -110,14 +110,14 @@ fn same_choices(old: &BankChoice, new: &BankChoice) -> bool {
 impl Controller {
     pub(super) fn pick_bank_file(&self) {
         let Some(ui) = self.window() else { return };
-        let picked = rfd::FileDialog::new()
-            .set_title("Kies het bestand van je bank of broker")
-            .add_filter(
+        let picked = platform::pick_file(
+            ui.window(),
+            "Kies het bestand van je bank of broker",
+            (
                 "CSV of Excel",
                 &["csv", "txt", "tsv", "xlsx", "xls", "xlsm", "xlsb", "ods"],
-            )
-            .set_parent(&ui.window().window_handle())
-            .pick_file();
+            ),
+        );
         if let Some(path) = picked {
             self.open_bank_file(&path);
         }

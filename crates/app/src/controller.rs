@@ -10,6 +10,7 @@ mod outlook;
 mod plan;
 mod prices;
 mod screens;
+mod share;
 mod trades;
 mod update;
 
@@ -59,7 +60,7 @@ struct State {
     editing: Option<meritax_core::Trade>,
     deleting: Option<TradeId>,
     prices: Option<Receiver<PriceRefresh>>,
-    /// Missing exchange rates are only looked up while this is on.
+    /// Off in tests, so that nothing is looked up by itself.
     online: bool,
     /// Days whose rate was looked up since the start, to ask only once.
     asked_rates: HashSet<NaiveDate>,
@@ -69,6 +70,8 @@ struct State {
     forms: admin::Editing,
     import: Option<bank::Import>,
     schedule: background::Schedule,
+    /// The shared file being fetched, on the phone.
+    receiving: Option<Receiver<share::Received>>,
 }
 
 pub struct Controller {
@@ -115,6 +118,7 @@ impl Controller {
         self.refresh_choices(&ui);
         self.show_bank(&ui);
         self.show_tray();
+        self.publish();
         self.fetch_missing_rates();
     }
 
@@ -181,6 +185,7 @@ impl App {
             )
         })?;
         let window = MainWindow::new().map_err(|e| e.to_string())?;
+        window.set_phone(platform::PHONE);
         let about = window.global::<AboutData>();
         about.set_version(env!("CARGO_PKG_VERSION").into());
         about.set_database(path.display().to_string().into());
@@ -207,6 +212,7 @@ impl App {
                 forms: Default::default(),
                 import: None,
                 schedule: Default::default(),
+                receiving: None,
             }),
             tray: Default::default(),
         });
@@ -214,6 +220,7 @@ impl App {
         controller.restore_deposit(&window);
         controller.restore_outlook(&window);
         controller.restore_settings(&window);
+        controller.show_share(&window);
         controller.reload();
         Ok(App { window, controller })
     }
@@ -226,6 +233,11 @@ impl App {
     /// The import behind the first-run button, without its file picker.
     pub fn import(&self, path: &Path) {
         self.controller.import(path);
+    }
+
+    /// Starts sharing to a file, without the file picker.
+    pub fn share_to(&self, path: &Path) {
+        self.controller.share_to(path);
     }
 
     /// Opens a bank's export for review, without the file picker.
@@ -242,7 +254,7 @@ fn database_path() -> Result<PathBuf, String> {
     }
 }
 
-fn show_error(message: String) -> Result<(), slint::PlatformError> {
+pub fn show_error(message: String) -> Result<(), slint::PlatformError> {
     let window = ErrorWindow::new()?;
     window.set_message(message.into());
     window.run()
@@ -254,11 +266,15 @@ pub fn run(hidden: bool) -> Result<(), slint::PlatformError> {
         Ok(path) => path,
         Err(message) => return show_error(message),
     };
+    run_at(&path, hidden)
+}
+
+pub fn run_at(path: &Path, hidden: bool) -> Result<(), slint::PlatformError> {
     // before the database is opened, so that two copies never write to it
-    let Some(instance) = platform::only_instance(&path, hidden) else {
+    let Some(instance) = platform::only_instance(path, hidden) else {
         return Ok(());
     };
-    match App::open(&path) {
+    match App::open(path) {
         Ok(app) => {
             let _background = app.start(instance, hidden)?;
             slint::run_event_loop_until_quit()

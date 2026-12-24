@@ -1,0 +1,327 @@
+import { AppData } from "app.slint";
+import { Theme } from "theme.slint";
+import { Label, Muted, Chip, Pressable, ErrorBanner } from "widgets.slint";
+import { ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { GrowthData, GrowthPlot, Segment, LegendKey, CountryBars, MonthBars, AllowanceMeters } from "charts.slint";
+import { PortfolioData } from "portfolio.slint";
+import { TxData } from "transactions.slint";
+import { TaxData } from "tax.slint";
+import { ShareData } from "share.slint";
+import { SplitQuestion } from "admin.slint";
+import { PhonePage, Section, Body, KpiGrid, DataRow, DataList, LinkForm } from "phone-parts.slint";
+
+component Step inherits HorizontalLayout {
+    in property <string> number;
+    in property <string> text;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            background: Theme.accent-soft;
+            Label { text: root.number; font-size: 13px; font-weight: 600; color: Theme.accent; }
+        }
+    }
+    Label { text: root.text; font-size: 15px; wrap: word-wrap; horizontal-stretch: 1; }
+}
+
+export component WelcomePage inherits PhonePage {
+    Section {
+        title: "Koppel met je pc";
+        note: "Je transacties beheer je op je pc. Hier kijk je ernaar.";
+        Body {
+            Step { number: "1"; text: "Open meritax op je pc en ga naar Beheer, Delen met je telefoon."; }
+            Step { number: "2"; text: "Kies een map in OneDrive, Google Drive of een andere clouddienst die ook op deze telefoon staat."; }
+            Step { number: "3"; text: "Typ hier de code die je pc toont en kies het bestand meritax-telefoon.mtx."; }
+            LinkForm { }
+        }
+    }
+    if ShareData.on: Muted {
+        text: "Het gekoppelde bestand bevat nog geen portefeuille.";
+        wrap: word-wrap;
+    }
+}
+
+// Without a connection every price fails, so the reasons only show after a tap.
+component PriceNotice inherits Pressable {
+    property <bool> open;
+    label: summary.text;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.neg;
+    background: Theme.card;
+    clicked => { root.open = !root.open; }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        summary := Label {
+            text: AppData.price-status + ". " + (root.open ? "Tik om de details te verbergen." : "Tik voor de details.");
+            color: Theme.neg;
+            wrap: word-wrap;
+        }
+        if root.open: Muted { text: PortfolioData.price-failures; wrap: word-wrap; }
+    }
+}
+
+component GrowthSection inherits Section {
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Label {
+                text: GrowthData.chart.gain;
+                font-size: 18px;
+                font-weight: 600;
+                color: Theme.tone(GrowthData.chart.tone);
+            }
+            VerticalLayout {
+                alignment: center;
+                if GrowthData.chart.percent != "": Chip { text: GrowthData.chart.percent; tone: GrowthData.chart.tone; }
+            }
+            Muted { text: GrowthData.chart.since; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
+        }
+        GrowthPlot {
+            height: 230px;
+            axis: 68px;
+            name: "Groei van de portefeuille";
+            chart: GrowthData.chart;
+            hovered <=> GrowthData.hovered;
+            value-label: GrowthData.returns ? "Rendement" : "Waarde";
+            invested-label: "Netto inleg";
+            gain-label: "Winst";
+            toned: GrowthData.returns;
+        }
+        HorizontalLayout {
+            for name[i] in GrowthData.periods: Segment {
+                pad: 2px;
+                horizontal-stretch: 1;
+                text: name;
+                chosen: GrowthData.period == i;
+                clicked => { GrowthData.period = i; GrowthData.changed(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Segment {
+                horizontal-stretch: 1;
+                text: "Waarde";
+                chosen: !GrowthData.returns;
+                clicked => { GrowthData.returns = false; GrowthData.changed(); }
+            }
+            Segment {
+                horizontal-stretch: 1;
+                text: "Rendement";
+                chosen: GrowthData.returns;
+                clicked => { GrowthData.returns = true; GrowthData.changed(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            alignment: center;
+            LegendKey { text: GrowthData.returns ? "Rendement" : "Waarde"; ink: Theme.accent; }
+            LegendKey { text: GrowthData.returns ? "Beginpunt" : "Netto inleg"; ink: Theme.faint; }
+            if GrowthData.chart.estimated != "": LegendKey { text: "Geschat"; ink: Theme.accent; dashed: true; }
+        }
+    }
+}
+
+component RegionSection inherits Section {
+    title: "Regio's";
+    note: PortfolioData.region-note;
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 8px;
+        spacing: 10px;
+        if !PortfolioData.has-regions: Muted { text: "Nog geen regioverdeling bekend."; }
+        if PortfolioData.has-regions: bar := Rectangle {
+            height: 16px;
+            border-radius: 8px;
+            clip: true;
+            accessible-role: image;
+            accessible-label: "Regioverdeling, zie de lijst eronder";
+            for region[i] in PortfolioData.regions: Rectangle {
+                x: bar.width * region.from;
+                width: bar.width * (region.to - region.from) - (i < PortfolioData.regions.length - 1 ? 2px : 0px);
+                background: Theme.series(i);
+            }
+        }
+        for region[i] in PortfolioData.regions: HorizontalLayout {
+            spacing: 10px;
+            height: 26px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 10px; height: 10px; border-radius: 3px; background: Theme.series(i); }
+            }
+            Label { text: region.name; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+            Muted { text: region.value; font-size: 13px; }
+            Label { text: region.percent; font-weight: 600; width: 58px; horizontal-alignment: right; }
+        }
+    }
+}
+
+export component OverviewPage inherits PhonePage {
+    if ShareData.status != "" && ShareData.status-error: ErrorBanner { text: ShareData.status; }
+    if AppData.price-error: PriceNotice { }
+    if SplitQuestion.open: Section {
+        Body {
+            padding-top: 14px;
+            Label { text: SplitQuestion.text + " Beantwoord dit in meritax op je pc."; wrap: word-wrap; }
+        }
+    }
+    VerticalLayout {
+        padding-left: 4px;
+        spacing: 2px;
+        Muted { text: PortfolioData.kpis[0].label; font-size: 13px; }
+        Label { text: PortfolioData.kpis[0].value; font-size: 36px; font-weight: 700; }
+        HorizontalLayout {
+            spacing: 8px;
+            Label {
+                text: PortfolioData.kpis[1].value;
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.tone(PortfolioData.kpis[1].tone);
+            }
+            Muted { text: PortfolioData.kpis[1].sub; font-size: 13px; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
+        }
+    }
+    GrowthSection { }
+    // the first two are at the top
+    KpiGrid { total: root.width - 28px; kpis: PortfolioData.kpis; skip: 2; }
+    Section {
+        title: TaxData.allowance-title;
+        note: "winst die je nog kan realiseren zonder belasting";
+        AllowanceMeters { people: TaxData.allowances; }
+    }
+    RegionSection { }
+    Section {
+        title: "Grootste landen";
+        CountryBars { compact: true; bars: PortfolioData.countries; }
+    }
+    Section {
+        title: "Resultaat per maand";
+        note: "zonder stortingen";
+        MonthBars { months: PortfolioData.months; }
+    }
+}
+
+export component PositionsPage inherits PhonePage {
+    property <int> sorted: PortfolioData.positions.sort-column;
+    HorizontalLayout {
+        spacing: 4px;
+        for choice in [
+            { column: 7, text: "Waarde" },
+            { column: 9, text: "Meerwaarde" },
+            { column: 0, text: "Naam" },
+        ]: Segment {
+            horizontal-stretch: 1;
+            chosen: root.sorted == choice.column;
+            text: choice.text + (self.chosen ? (PortfolioData.positions.ascending ? " ▲" : " ▼") : "");
+            clicked => { PortfolioData.sort(choice.column); }
+        }
+    }
+    Section {
+        if PortfolioData.positions.rows.length == 0: Body { Muted { text: "Geen open posities."; } }
+        for row[i] in PortfolioData.positions.rows: DataRow {
+            columns: PortfolioData.positions.columns;
+            item: row;
+            title: row.cells[0].text;
+            subtitle: row.cells[1].text + " × " + row.cells[6].text;
+            value: row.cells[7].text;
+            side: row.cells[9].text;
+            side-tone: row.cells[9].tone;
+            last: i == PortfolioData.positions.rows.length - 1;
+        }
+    }
+    Muted { text: "Rechts: de waarde, met de fiscale meerwaarde eronder."; horizontal-alignment: center; }
+}
+
+export component TransactionsPage inherits VerticalLayout {
+    padding: 14px;
+    padding-top: 4px;
+    padding-bottom: 0px;
+    spacing: 12px;
+    if AppData.error != "": ErrorBanner { text: AppData.error; }
+    LineEdit {
+        min-height: 46px;
+        vertical-stretch: 0;
+        placeholder-text: "Zoek naam / ISIN";
+        accessible-label: "Zoek naam of ISIN";
+        text <=> TxData.search;
+        edited => { TxData.filter-changed(); }
+    }
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 12px;
+        ComboBox {
+            min-height: 46px;
+            horizontal-stretch: 1;
+            accessible-label: "Jaar";
+            model: TxData.years;
+            current-index <=> TxData.year-index;
+            selected => { TxData.filter-changed(); }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                for name[i] in ["Alles", "Aankoop", "Verkoop"]: Segment {
+                    text: name;
+                    chosen: TxData.type-index == i;
+                    clicked => { TxData.type-index = i; TxData.filter-changed(); }
+                }
+            }
+        }
+    }
+    Section {
+        vertical-stretch: 1;
+        if TxData.table.rows.length == 0: Body {
+            alignment: start;
+            Muted { text: "Geen transacties."; }
+        }
+        if TxData.table.rows.length > 0: ListView {
+            vertical-stretch: 1;
+            vertical-scrollbar-policy: always-off;
+            for row in TxData.table.rows: DataRow {
+                columns: TxData.table.columns;
+                item: row;
+                title: row.cells[3].text;
+                kind: row.cells[2];
+                subtitle: row.cells[0].text;
+                value: row.cells[8].text == "–" ? row.cells[10].text : row.cells[8].text;
+                side: row.cells[4].text + " × " + row.cells[5].text;
+            }
+        }
+    }
+    Rectangle { height: 2px; vertical-stretch: 0; }
+}
+
+export component TaxPage inherits PhonePage {
+    Section {
+        title: TaxData.allowance-title;
+        note: "winst die je dit jaar nog kan realiseren zonder belasting";
+        AllowanceMeters { people: TaxData.allowances; }
+    }
+    Section {
+        title: "Belasting per persoon en jaar";
+        note: "elk zijn deel van gezamenlijke rekeningen";
+        DataList { data: TaxData.years; value: 6; under: 5; empty-text: "Nog geen gegevens."; }
+    }
+    Section {
+        title: "Verkopen";
+        note: "rechts: de opbrengst, met de meerwaarde eronder";
+        if TaxData.sales.rows.length == 0: Body { Muted { text: "Nog geen verkopen sinds 2026."; } }
+        for row[i] in TaxData.sales.rows: DataRow {
+            columns: TaxData.sales.columns;
+            item: row;
+            lots: true;
+            title: row.cells[1].text;
+            subtitle: row.cells[0].text + " · " + row.cells[2].text + " stuks";
+            value: row.cells[3].text;
+            side: row.cells[5].text;
+            side-tone: row.cells[5].tone;
+            last: i == TaxData.sales.rows.length - 1;
+        }
+    }
+}

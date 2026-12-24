@@ -5,10 +5,9 @@ use std::thread;
 use std::time::Instant;
 
 use slint::ComponentHandle;
-use velopack::Error;
 
 use super::Controller;
-use crate::update::{self, Update};
+use crate::update::{self, Error, Update};
 use crate::{MainWindow, UpdateData};
 
 /// What the update thread has done.
@@ -109,9 +108,10 @@ impl Controller {
         });
         match started {
             // the updater waits for this program to close
-            Ok(()) => {
+            Ok(()) if update::CLOSES => {
                 let _ = slint::quit_event_loop();
             }
+            Ok(()) => {}
             Err(e) => set_status(ui, format!("Bijwerken mislukt: {e}"), true),
         }
     }

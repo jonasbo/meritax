@@ -1,0 +1,15 @@
+[package]
+name = "meritax-android"
+description = "The library that the Android app in android/ starts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "meritax"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+meritax-app.workspace = true
+slint = { version = "1.19", default-features = false, features = ["backend-android-activity-06"] }

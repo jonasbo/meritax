@@ -1,0 +1,174 @@
+import { AppData } from "app.slint";
+import { Theme } from "theme.slint";
+import { Label, Muted, Pressable, Ui } from "widgets.slint";
+import { PortfolioData } from "portfolio.slint";
+import { ShareData } from "share.slint";
+import { UpdateData } from "about.slint";
+import { WelcomePage, OverviewPage, PositionsPage, TransactionsPage, TaxPage } from "phone-tabs.slint";
+import { MorePage, SimulatePage, PlanPage, MixPage, OutlookPage, SettingsPage, AboutPage } from "phone-more.slint";
+
+component Icon inherits Path {
+    in property <color> ink;
+    width: 24px;
+    height: 24px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: ink;
+    stroke-width: 1.7px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+component IconButton inherits Pressable {
+    in property <string> icon;
+    in property <color> ink: Theme.text;
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    opacity: self.enabled ? 1 : 0.4;
+    Icon { commands: root.icon; ink: root.ink; }
+}
+
+component Tab inherits Pressable {
+    in property <int> screen;
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> chosen: AppData.screen == screen;
+    label: text;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    clicked => { AppData.show(screen); }
+    Rectangle {
+        y: 6px;
+        width: 56px;
+        height: 30px;
+        border-radius: 15px;
+        background: root.chosen ? Theme.accent-soft : transparent;
+        Icon { commands: root.icon; ink: root.chosen ? Theme.accent : Theme.muted; }
+    }
+    Label {
+        y: 39px;
+        height: 16px;
+        text: root.text;
+        font-size: 11px;
+        font-weight: root.chosen ? 600 : 400;
+        color: root.chosen ? Theme.accent : Theme.muted;
+    }
+}
+
+component Header inherits Rectangle {
+    in property <bool> nested;
+    height: 60px;
+    HorizontalLayout {
+        padding-left: root.nested ? 4px : 16px;
+        padding-right: 6px;
+        spacing: 4px;
+        if root.nested: VerticalLayout {
+            alignment: center;
+            IconButton {
+                label: "Terug";
+                icon: "M15 5l-7 7l7 7";
+                clicked => { AppData.show(11); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label {
+                text: AppData.screen == 0 ? "meritax"
+                    : AppData.screen == 1 ? "Transacties"
+                    : AppData.screen == 2 ? "Belasting"
+                    : AppData.screen == 3 ? "Verkoop simuleren"
+                    : AppData.screen == 5 ? "Over"
+                    : AppData.screen == 6 ? "Doelmix"
+                    : AppData.screen == 7 ? "Toekomst"
+                    : AppData.screen == 8 ? "Jaareinde plannen"
+                    : AppData.screen == 10 ? "Posities"
+                    : AppData.screen == 12 ? "Instellingen"
+                    : "Meer";
+                font-size: 21px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            if !PortfolioData.empty: Muted {
+                text: ShareData.busy ? "Portefeuille ophalen…"
+                    : AppData.refreshing ? "Koersen bijwerken…"
+                    : PortfolioData.subtitle;
+                overflow: elide;
+            }
+        }
+        if !PortfolioData.empty: VerticalLayout {
+            alignment: center;
+            IconButton {
+                label: "Bijwerken";
+                icon: "M19 12a7 7 0 1 1 -2.2 -5.1 M19.5 3.5v4.5h-4.5";
+                enabled: !AppData.refreshing && !ShareData.busy;
+                clicked => { AppData.refresh-prices(); }
+            }
+        }
+    }
+}
+
+// The whole phone app: a header, one page and the tabs.
+export component PhoneShell inherits FocusScope {
+    in property <{left: length, top: length, right: length, bottom: length}> insets;
+    in property <length> keyboard;
+    property <int> screen: AppData.screen;
+    property <bool> nested: screen >= 3 && screen != 10 && screen != 11;
+
+    init => { self.focus(); }
+    key-pressed(event) => {
+        if (event.text == Key.Back || event.text == Key.Escape) {
+            if (PortfolioData.empty || root.screen == 0) {
+                // the system closes the app
+                return reject;
+            }
+            AppData.show(root.nested ? 11 : 0);
+            return accept;
+        }
+        reject
+    }
+
+    VerticalLayout {
+        padding-top: root.insets.top;
+        padding-left: root.insets.left;
+        padding-right: root.insets.right;
+        padding-bottom: root.keyboard;
+        Header { nested: root.nested && !PortfolioData.empty; }
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            if PortfolioData.empty: WelcomePage { }
+            if !PortfolioData.empty && root.screen == 0: OverviewPage { }
+            if !PortfolioData.empty && root.screen == 10: PositionsPage { }
+            if !PortfolioData.empty && root.screen == 1: TransactionsPage { }
+            if !PortfolioData.empty && root.screen == 2: TaxPage { }
+            if !PortfolioData.empty && root.screen == 11: MorePage { }
+            if !PortfolioData.empty && root.screen == 3: SimulatePage { }
+            if !PortfolioData.empty && root.screen == 8: PlanPage { }
+            if !PortfolioData.empty && root.screen == 6: MixPage { }
+            if !PortfolioData.empty && root.screen == 7: OutlookPage { }
+            if !PortfolioData.empty && root.screen == 12: SettingsPage { }
+            if !PortfolioData.empty && root.screen == 5: AboutPage { }
+        }
+        // the keyboard needs the room
+        if !PortfolioData.empty && root.keyboard <= 0px: Rectangle {
+            height: 62px + root.insets.bottom;
+            background: Theme.bar;
+            Rectangle { y: 0; height: 1px; background: Theme.line; }
+            HorizontalLayout {
+                padding-bottom: root.insets.bottom;
+                Tab { screen: 0; text: "Overzicht"; icon: "M4 19c6 0 11 -4 14 -12 M13 7h5v5 M4 5v14h16"; }
+                Tab { screen: 10; text: "Posities"; icon: "M4 4h7v9H4z M14 4h6v5h-6z M14 12h6v8h-6z M4 16h7v4H4z"; }
+                Tab { screen: 1; text: "Transacties"; icon: "M4 8h15 M15 4l4 4l-4 4 M20 16H5 M9 12l-4 4l4 4"; }
+                Tab { screen: 2; text: "Belasting"; icon: "M6 3h12v18l-3 -2l-3 2l-3 -2l-3 2z M9 8h6 M9 12h6"; }
+                Tab {
+                    screen: 11;
+                    text: "Meer";
+                    icon: "M5 7h14 M5 12h14 M5 17h14";
+                    chosen: root.nested || root.screen == 11;
+                }
+            }
+        }
+    }
+}

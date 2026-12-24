@@ -1,0 +1,16 @@
+// What every screen shares.
+export global AppData {
+    in-out property <int> screen;
+    // set when the stored data cannot be calculated
+    in-out property <string> error;
+    in-out property <bool> refreshing;
+    in-out property <string> price-status;
+    in-out property <bool> price-error;
+    in-out property <string> confirm-text;
+    callback show(int);
+    callback refresh-prices();
+    // the price thread has finished
+    callback prices-ready();
+    callback confirm-delete();
+    callback cancel-delete();
+}
