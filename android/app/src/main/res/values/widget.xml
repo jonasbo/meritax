@@ -6,7 +6,6 @@
     <!-- The colours of theme.slint -->
     <color name="card">#ffffff</color>
     <color name="text">#151a23</color>
-    <color name="muted">#5d6677</color>
     <color name="gain">#12794a</color>
     <color name="loss">#c62f35</color>
 </resources>

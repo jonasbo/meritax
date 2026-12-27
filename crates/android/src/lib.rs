@@ -59,7 +59,7 @@ extern "system" fn Java_io_github_jonasbo_meritax_Portfolio_glance<'a>(
             _ => "",
         };
         let wait = glance.wait.map_or(String::new(), |wait| wait.to_string());
-        let texts = [&glance.percent, &glance.amount, &glance.time, sign, &wait];
+        let texts = [&glance.percent, &glance.amount, sign, &wait];
         let empty = env.new_string("")?;
         let array = JObjectArray::<JString>::new(env, texts.len(), &empty)?;
         for (i, text) in texts.into_iter().enumerate() {

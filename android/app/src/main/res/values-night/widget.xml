@@ -2,7 +2,6 @@
 <resources>
     <color name="card">#131824</color>
     <color name="text">#e8ebf2</color>
-    <color name="muted">#949db0</color>
     <color name="gain">#4cc38a</color>
     <color name="loss">#ff7b7b</color>
 </resources>

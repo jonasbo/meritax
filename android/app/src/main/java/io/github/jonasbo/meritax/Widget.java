@@ -10,11 +10,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Log;
-import android.view.View;
 import android.widget.RemoteViews;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,8 +29,6 @@ public class Widget extends AppWidgetProvider {
     private static final long MINUTE = 60_000;
     /** If an update never ends, for instance because the app is closed halfway. */
     private static final long RETRY = 15 * MINUTE;
-    /** The time of the prices needs this much height, in dp. */
-    private static final int THREE_LINES = 56;
 
     /** One thread, so that nothing is updated twice at the same time. */
     static final ExecutorService WORK = Executors.newSingleThreadExecutor();
@@ -54,12 +50,6 @@ public class Widget extends AppWidgetProvider {
     /** A widget was added, the phone started or the app was updated. */
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
-        work(context);
-    }
-
-    @Override
-    public void onAppWidgetOptionsChanged(
-            Context context, AppWidgetManager manager, int id, Bundle options) {
         work(context);
     }
 
@@ -106,15 +96,11 @@ public class Widget extends AppWidgetProvider {
             setAlarm(context, RETRY);
             return;
         }
-        for (int id : ids) {
-            int height = manager.getAppWidgetOptions(id)
-                    .getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, THREE_LINES);
-            manager.updateAppWidget(id, draw(context, glance, height >= THREE_LINES));
-        }
-        if (glance[4].isEmpty()) {
+        manager.updateAppWidget(ids, draw(context, glance));
+        if (glance[3].isEmpty()) {
             return;
         }
-        long wait = Long.parseLong(glance[4]) * 1000;
+        long wait = Long.parseLong(glance[3]) * 1000;
         if (wait > 0) {
             setAlarm(context, wait);
         } else if (inUse(context)) {
@@ -128,15 +114,12 @@ public class Widget extends AppWidgetProvider {
         }
     }
 
-    private static RemoteViews draw(Context context, String[] glance, boolean withTime) {
+    private static RemoteViews draw(Context context, String[] glance) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
         views.setTextViewText(R.id.percent, glance[0]);
         views.setTextViewText(R.id.amount, glance[1]);
-        views.setTextViewText(R.id.time, glance[2]);
-        views.setViewVisibility(
-                R.id.time, withTime && !glance[2].isEmpty() ? View.VISIBLE : View.GONE);
-        int color = glance[3].equals("+") ? R.color.gain
-                : glance[3].equals("-") ? R.color.loss : R.color.text;
+        int color = glance[2].equals("+") ? R.color.gain
+                : glance[2].equals("-") ? R.color.loss : R.color.text;
         for (int text : new int[] {R.id.percent, R.id.amount}) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // follows along when the phone turns dark

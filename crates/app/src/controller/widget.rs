@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, Datelike, Local, Utc};
+use chrono::{DateTime, Utc};
 use meritax_store::{Store, StoreError, fetch_prices};
 
 use super::{Data, automatic, share, today};
@@ -17,8 +17,6 @@ use crate::view::portfolio::{day_result, newest_quote};
 pub struct Glance {
     pub percent: String,
     pub amount: String,
-    /// The time of the prices, or their day if that is not today.
-    pub time: String,
     pub tone: Tone,
     /// Seconds until prices can be updated: 0 when it is time, `None` if never.
     pub wait: Option<u64>,
@@ -29,16 +27,6 @@ fn open(path: &Path) -> Result<(Store, Data), String> {
     let mut data = Data::default();
     data.read(&store)?;
     Ok((store, data))
-}
-
-fn time(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    let (at, now) = (at.with_timezone(&Local), now.with_timezone(&Local));
-    if at.date_naive() == now.date_naive() {
-        return at.format("%H:%M").to_string();
-    }
-    let days = ["ma", "di", "wo", "do", "vr", "za", "zo"];
-    let day = days[at.weekday().num_days_from_monday() as usize];
-    format!("{day} {}", at.format("%d/%m"))
 }
 
 fn show(store: &Store, data: &Data, now: DateTime<Utc>) -> Glance {
@@ -54,7 +42,6 @@ fn show(store: &Store, data: &Data, now: DateTime<Utc>) -> Glance {
             None if data.empty => "niet gekoppeld".into(),
             None => "geen koersen".into(),
         },
-        time: newest.map_or(String::new(), |at| time(at, now)),
         tone: result.map_or(Tone::Normal, |day| Tone::of(day.gain_eur)),
         wait: check.map(|check| {
             let wait = (check.at - now).num_milliseconds().max(0) as u64;
@@ -97,17 +84,6 @@ pub fn refresh(path: &Path, shared: Option<Vec<u8>>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
-
-    #[test]
-    fn prices_of_another_day_show_that_day() {
-        let at = |day, hour| {
-            let time = Local.with_ymd_and_hms(2027, 1, day, hour, 5, 0);
-            time.unwrap().to_utc()
-        };
-        assert_eq!(time(at(15, 14), at(15, 16)), "14:05");
-        assert_eq!(time(at(15, 14), at(17, 9)), "vr 15/01");
-    }
 
     #[test]
     fn an_empty_database_says_what_to_do() {
