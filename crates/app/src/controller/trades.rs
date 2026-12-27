@@ -369,6 +369,7 @@ impl Controller {
         bind!(AppData, on_show, |c, screen| c.navigate(screen));
         bind!(AppData, on_refresh_prices, |c| c.refresh());
         bind!(AppData, on_prices_ready, |c| c.prices_ready());
+        bind!(AppData, on_resumed, |c| c.resumed());
         bind!(AppData, on_confirm_delete, |c| c.confirm_delete());
         bind!(AppData, on_cancel_delete, |c| c.cancel_delete());
 

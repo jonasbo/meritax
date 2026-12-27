@@ -2,14 +2,13 @@
 
 use std::sync::mpsc;
 use std::thread;
-use std::time::Instant;
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 use meritax_core::{Currency, Instrument};
 use meritax_store::{PriceRefresh, fetch_prices};
 use slint::ComponentHandle;
 
-use super::{Controller, State, today};
+use super::{Controller, State, automatic, today};
 use crate::{AppData, FormData, MainWindow, PortfolioData, errors, format};
 
 impl State {
@@ -40,22 +39,36 @@ fn form_date(ui: &MainWindow) -> Option<NaiveDate> {
 }
 
 impl Controller {
+    /// Asks for all prices, whatever the time.
     pub(super) fn refresh_prices(&self) {
+        let instruments = self.state().data.portfolio.instruments.clone();
+        self.refresh_some(instruments);
+    }
+
+    /// Asks for the prices that can have changed, if it is time.
+    pub(super) fn refresh_if_due(&self) {
+        let now = Utc::now();
+        let check = {
+            let state = self.state();
+            automatic::next_check(&state.store, &state.data, now)
+        };
+        let Some(check) = check.filter(|c| c.is_due(now)) else {
+            return;
+        };
+        self.refresh_some(check.instruments);
+    }
+
+    fn refresh_some(&self, instruments: Vec<Instrument>) {
         let Some(ui) = self.window() else { return };
         if ui.global::<AppData>().get_refreshing() {
             return;
         }
-        self.state().schedule.prices = Some(Instant::now());
-        let (instruments, since, rates_since) = {
-            let state = self.state();
-            let data = &state.data;
-            let first = data.days.first().map_or_else(today, |d| d.date);
-            let rates = state.missing_rates(None);
-            (
-                data.portfolio.instruments.clone(),
-                first,
-                rates.into_iter().min(),
-            )
+        let (since, rates_since) = {
+            let state = &mut *self.state();
+            // if this fails, saving the prices does too, and that is shown
+            let _ = automatic::asking(&mut state.store, Utc::now());
+            let first = state.data.days.first().map_or_else(today, |d| d.date);
+            (first, state.missing_rates(None).into_iter().min())
         };
         self.fetch(instruments, since, rates_since);
     }
@@ -125,7 +138,7 @@ impl Controller {
     fn save_refresh(&self, refresh: &PriceRefresh) -> (String, Vec<String>) {
         let state = &mut *self.state();
         let portfolio = &state.data.portfolio;
-        if let Err(e) = state.store.save_refresh(refresh) {
+        if let Err(e) = automatic::save(&mut state.store, refresh) {
             return (
                 "Bijwerken mislukt".into(),
                 vec![errors::store(&e, portfolio)],

@@ -1,4 +1,4 @@
-# meritax
+# Meritax
 
 A Windows desktop app that tracks an ETF portfolio and calculates the Belgian capital gains tax that started in 2026, with an Android app that shows the same portfolio on your phone. It is written in Rust, with a Dutch interface.
 
@@ -39,13 +39,19 @@ The Android app shows what you enter on your PC. It has the dashboard, positions
 
 The PC writes the file again after every change. The phone reads it when the app opens, every five minutes while it is open, and when you tap the refresh button. It keeps its own copy, so it also works without a connection, and gets prices itself.
 
+### The widget
+
+"Dagresultaat" in Android's list of widgets shows the day's result in percent and in euros, with the time of the prices, or their day if that is not today. It takes two cells and shrinks to one. Tap it to open the app.
+
+It reads the shared file and updates the prices at most every 15 minutes, only while the screen is on. After the phone was asleep, it catches up when you turn the screen on. It does nothing while the exchanges are closed, as described under [Prices](#prices).
+
 The file is encrypted with XChaCha20-Poly1305. Its key comes from the random code of 24 digits, which only your two devices have, so the cloud service can't read your portfolio. "Stoppen en bestand verwijderen" ends the sharing; sharing again makes a new code.
 
 ## Your data
 
 Unless you share it with your phone, everything stays in one SQLite file on your computer: `%LOCALAPPDATA%\meritax\meritax.db`. Set `MERITAX_DB` to use another file. Three services are asked for data, and nothing else leaves your computer:
 
-- Updating prices sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices and share splits. This happens at the start, then every 15 minutes, and when you click "Koersen bijwerken".
+- Updating prices sends ticker symbols and the date of your first holding to Yahoo Finance, to get current and past prices and share splits. This happens every 15 minutes while the exchanges are open, and when you click "Koersen bijwerken".
 - When a dollar transaction has no exchange rate, the app sends its date to the European Central Bank to get the rate. This also happens at the start of the app, while you fill in the form and while you check a bank file.
 - At its start and then once a day, the installed app asks GitHub whether there is a newer version. It sends nothing about you or your portfolio, and downloads an update only when you click for it.
 
@@ -53,9 +59,9 @@ This repository is public. Never commit a database or a real `transacties.json`;
 
 ## In the notification area
 
-Minimizing the window keeps meritax running in the notification area. Its icon is the day's return in percent, in green for a gain and red for a loss, and pointing at it shows the amount. Click the icon to open the window, or right-click it to update the prices or to quit. Closing the window quits the app. Windows may hide a new icon behind the arrow beside the clock; drag it to the taskbar to keep it in sight.
+Minimizing the window keeps Meritax running in the notification area. Its icon is the day's return in percent, in green for a gain and red for a loss, and pointing at it shows the amount. Click the icon to open the window, or right-click it to update the prices or to quit. Closing the window quits the app. Windows may hide a new icon behind the arrow beside the clock; drag it to the taskbar to keep it in sight.
 
-Under "Beheer" you can change how often prices update (15 minutes at the least) or turn that off, and start meritax with Windows. Started that way, it shows only the icon.
+Under "Beheer" you can change how often prices update (15 minutes at the least) or turn that off, and start Meritax with Windows. Started that way, it shows only the icon.
 
 ## Importing a bank's file
 
@@ -72,6 +78,10 @@ Number 101 of circular 2026/C/74 says that you choose when to take gains, and th
 ## The growth chart
 
 The value of each day is the units held times that day's closing price. Without a price from the last week, the last known one is used and the line is dashed. The return is time-weighted, so money added or taken out does not count as gain. Units without a purchase date are counted from 31 December 2025.
+
+## Prices
+
+Prices update by themselves only when they can have changed: while the exchange of an ETF is open, and once after it closed. In the evening, at the weekend and on holidays nothing is asked for. `crates/store/src/exchanges.rs` has the opening hours and holidays, by the end of the ticker, such as `.AS` for Amsterdam. An exchange that is not in it counts as closed at the weekend only. An ETF without a price is always looked up, and "Koersen bijwerken" always asks for everything.
 
 ## Exchange rates and share splits
 

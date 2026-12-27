@@ -32,7 +32,7 @@ export component WelcomePage inherits PhonePage {
         title: "Koppel met je pc";
         note: "Je transacties beheer je op je pc. Hier kijk je ernaar.";
         Body {
-            Step { number: "1"; text: "Open meritax op je pc en ga naar Beheer, Delen met je telefoon."; }
+            Step { number: "1"; text: "Open Meritax op je pc en ga naar Beheer, Delen met je telefoon."; }
             Step { number: "2"; text: "Kies een map in OneDrive, Google Drive of een andere clouddienst die ook op deze telefoon staat."; }
             Step { number: "3"; text: "Typ hier de code die je pc toont en kies het bestand meritax-telefoon.mtx."; }
             LinkForm { }
@@ -168,7 +168,7 @@ export component OverviewPage inherits PhonePage {
     if SplitQuestion.open: Section {
         Body {
             padding-top: 14px;
-            Label { text: SplitQuestion.text + " Beantwoord dit in meritax op je pc."; wrap: word-wrap; }
+            Label { text: SplitQuestion.text + " Beantwoord dit in Meritax op je pc."; wrap: word-wrap; }
         }
     }
     VerticalLayout {

@@ -66,6 +66,15 @@ mod desktop {
         Ok(std::env::var("MERITAX_SHARED").ok())
     }
 
+    /// Only the phone has a widget and stops working in the background.
+    pub fn update_widget() {}
+
+    pub fn in_use() -> bool {
+        true
+    }
+
+    pub fn on_resume(_resumed: impl Fn() + Send + Sync + 'static) {}
+
     pub fn read_shared_file(file: &str) -> io::Result<Vec<u8>> {
         std::fs::read(file)
     }

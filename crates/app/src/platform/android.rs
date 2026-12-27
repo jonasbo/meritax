@@ -4,11 +4,13 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use jni::objects::{JByteArray, JObject, JString, JValue};
 use jni::refs::Global;
 use jni::{Env, JavaVM, jni_sig, jni_str};
 use slint::android::AndroidApp;
+use slint::android::android_activity::{MainEvent, PollEvent};
 
 use super::FileKind;
 
@@ -78,6 +80,42 @@ pub fn read_shared_file(uri: &str) -> io::Result<Vec<u8>> {
         Ok(Some(env.convert_byte_array(&bytes)?))
     })?;
     bytes.ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+/// Shows the data as it is now in the widget, if there is one.
+pub fn update_widget() {
+    // without the activity there is nobody looking, and the widget updates itself
+    let _ = call(|env, activity| {
+        env.call_method(activity, jni_str!("updateWidget"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
+static IN_USE: AtomicBool = AtomicBool::new(false);
+static RESUMED: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Whether the user sees the app. In the background it does nothing by itself.
+pub fn in_use() -> bool {
+    IN_USE.load(Ordering::Relaxed)
+}
+
+/// What to do when the user comes back to the app, and when it starts.
+pub fn on_resume(resumed: impl Fn() + Send + Sync + 'static) {
+    let _ = RESUMED.set(Box::new(resumed));
+}
+
+/// Has to get every event of the activity.
+pub fn event(event: &PollEvent) {
+    match event {
+        PollEvent::Main(MainEvent::Resume { .. }) => {
+            IN_USE.store(true, Ordering::Relaxed);
+            if let Some(resumed) = RESUMED.get() {
+                resumed();
+            }
+        }
+        PollEvent::Main(MainEvent::Pause) => IN_USE.store(false, Ordering::Relaxed),
+        _ => {}
+    }
 }
 
 pub fn open_link(url: &str) -> io::Result<()> {

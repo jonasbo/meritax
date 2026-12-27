@@ -71,7 +71,7 @@ component SideBar inherits Rectangle {
         spacing: 4px;
         alignment: start;
         Label {
-            text: "meritax";
+            text: "Meritax";
             font-size: root.compact ? 17px : 22px;
             font-weight: 700;
             horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
@@ -219,7 +219,7 @@ component ConfirmDelete inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
-    title: "meritax";
+    title: "Meritax";
     icon: @image-url("../icon/icon-small.svg");
     preferred-width: 1600px;
     preferred-height: 900px;
@@ -274,7 +274,7 @@ export component MainWindow inherits Window {
 
 export component ErrorWindow inherits Window {
     in property <string> message;
-    title: "meritax";
+    title: "Meritax";
     icon: @image-url("../icon/icon-small.svg");
     preferred-width: 520px;
     preferred-height: 220px;
@@ -284,7 +284,7 @@ export component ErrorWindow inherits Window {
         spacing: 12px;
         alignment: start;
         Label {
-            text: "meritax kon niet starten";
+            text: "Meritax kon niet starten";
             font-size: 18px;
             font-weight: 700;
         }

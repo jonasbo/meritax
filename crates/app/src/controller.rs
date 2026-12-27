@@ -1,6 +1,7 @@
 //! State and callbacks: reads the store, calls the view functions and fills the window.
 
 mod admin;
+mod automatic;
 mod background;
 mod bank;
 mod charts;
@@ -13,6 +14,7 @@ mod screens;
 mod share;
 mod trades;
 mod update;
+pub mod widget;
 
 use std::cell::{RefCell, RefMut};
 use std::collections::HashSet;
@@ -49,6 +51,8 @@ struct Data {
 struct State {
     store: Store,
     data: Data,
+    /// Tells whether the widget wrote to the store since it was read.
+    version: i64,
     position_sort: Sort,
     transaction_sort: Sort,
     /// Keys of the position and sale rows as shown, and which of them are open.
@@ -118,6 +122,7 @@ impl Controller {
         self.refresh_choices(&ui);
         self.show_bank(&ui);
         self.show_tray();
+        platform::update_widget();
         self.publish();
         self.fetch_missing_rates();
     }
@@ -146,23 +151,31 @@ impl Controller {
 }
 
 impl State {
-    /// Loads and calculates. On an error, what could be read is kept and the report is empty.
+    /// Reads the store again.
     fn read(&mut self) -> Result<(), String> {
-        self.data = Data::default();
+        self.version = self.store.data_version().unwrap_or_default();
+        self.data.read(&self.store)
+    }
+}
+
+impl Data {
+    /// Loads and calculates. On an error, what could be read is kept and the report is empty.
+    fn read(&mut self, store: &Store) -> Result<(), String> {
+        *self = Data::default();
         let message = |e| errors::store(&e, &Portfolio::default());
-        self.data.empty = self.store.is_empty().map_err(message)?;
-        self.data.portfolio = self.store.portfolio().map_err(message)?;
-        self.data.quotes = self.store.quotes().map_err(message)?;
-        self.data.allocations = self.store.allocations().map_err(message)?;
-        self.data.splits = self.store.splits().map_err(message)?;
-        add_metals(&self.data.portfolio, &mut self.data.allocations);
-        self.data.targets = self.store.targets().map_err(message)?;
-        self.data.skipped = self.store.skipped().map_err(message)?;
-        let portfolio = &self.data.portfolio;
-        self.data.report = calculate(portfolio, until_year(portfolio))
+        self.empty = store.is_empty().map_err(message)?;
+        self.portfolio = store.portfolio().map_err(message)?;
+        self.quotes = store.quotes().map_err(message)?;
+        self.allocations = store.allocations().map_err(message)?;
+        self.splits = store.splits().map_err(message)?;
+        add_metals(&self.portfolio, &mut self.allocations);
+        self.targets = store.targets().map_err(message)?;
+        self.skipped = store.skipped().map_err(message)?;
+        let portfolio = &self.portfolio;
+        self.report = calculate(portfolio, until_year(portfolio))
             .map_err(|e| errors::engine(&e, portfolio))?;
-        let prices = self.store.prices().map_err(message)?;
-        self.data.days =
+        let prices = store.prices().map_err(message)?;
+        self.days =
             growth(portfolio, &prices, today()).map_err(|e| errors::engine(&e, portfolio))?;
         Ok(())
     }
@@ -196,6 +209,7 @@ impl App {
             state: RefCell::new(State {
                 store,
                 data: Data::default(),
+                version: 0,
                 position_sort: sort(7, false),
                 transaction_sort: sort(0, false),
                 position_keys: Vec::new(),

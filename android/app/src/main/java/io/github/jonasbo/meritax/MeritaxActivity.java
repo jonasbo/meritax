@@ -7,9 +7,7 @@ import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.view.WindowInsetsController;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 
@@ -19,8 +17,6 @@ import java.util.concurrent.BlockingQueue;
  */
 public class MeritaxActivity extends NativeActivity {
     private static final int PICK_FILE = 1;
-    /** Far more than a portfolio needs; keeps a wrong choice from filling the memory. */
-    private static final int LARGEST_FILE = 64 * 1024 * 1024;
     private static final String NOTHING = "";
 
     private final BlockingQueue<String> picked = new ArrayBlockingQueue<>(1);
@@ -64,23 +60,13 @@ public class MeritaxActivity extends NativeActivity {
         picked.offer(uri.toString());
     }
 
-    /** The content of a chosen file. A cloud drive downloads it first. */
     public byte[] readFile(String uri) throws IOException {
-        try (InputStream in = getContentResolver().openInputStream(Uri.parse(uri))) {
-            if (in == null) {
-                return null;
-            }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[64 * 1024];
-            int count;
-            while ((count = in.read(buffer)) >= 0) {
-                if (out.size() + count > LARGEST_FILE) {
-                    throw new IOException("too large");
-                }
-                out.write(buffer, 0, count);
-            }
-            return out.toByteArray();
-        }
+        return SharedFile.read(this, uri);
+    }
+
+    /** Shows new data in the widget. */
+    public void updateWidget() {
+        Widget.update(this);
     }
 
     public void openLink(String url) {

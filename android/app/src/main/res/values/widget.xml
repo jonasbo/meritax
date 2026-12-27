@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Dagresultaat</string>
+    <string name="widget_description">Hoeveel je portefeuille vandaag steeg of daalde</string>
+    <dimen name="widget_corner">16dp</dimen>
+    <!-- The colours of theme.slint -->
+    <color name="card">#ffffff</color>
+    <color name="text">#151a23</color>
+    <color name="muted">#5d6677</color>
+    <color name="gain">#12794a</color>
+    <color name="loss">#c62f35</color>
+</resources>
