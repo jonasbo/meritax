@@ -9,7 +9,7 @@ use meritax_store::{Store, StoreError, fetch_prices};
 use super::{Data, automatic, share, today};
 use crate::format::DASH;
 use crate::view::Tone;
-use crate::view::charts::{signed_eur, signed_percent};
+use crate::view::charts::{signed_percent, signed_whole_eur};
 use crate::view::portfolio::{day_result, newest_quote};
 
 /// The day's result, ready to show.
@@ -38,7 +38,7 @@ fn show(store: &Store, data: &Data, now: DateTime<Utc>) -> Glance {
             .as_ref()
             .map_or(DASH.into(), |day| signed_percent(day.fraction)),
         amount: match &result {
-            Some(day) => signed_eur(day.gain_eur),
+            Some(day) => signed_whole_eur(day.gain_eur),
             None if data.empty => "niet gekoppeld".into(),
             None => "geen koersen".into(),
         },
