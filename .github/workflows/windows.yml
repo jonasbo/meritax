@@ -43,7 +43,7 @@ jobs:
           function New-Package([string] $version, [string] $folder) {
             # Never use the ID meritax: Velopack empties %LOCALAPPDATA%\<ID>, and the database is
             # in %LOCALAPPDATA%\meritax.
-            vpk pack --packId MeritaxApp --packTitle meritax --packAuthors meritax `
+            vpk pack --packId MeritaxApp --packTitle Meritax --packAuthors meritax `
               --packVersion $version --packDir package --mainExe meritax.exe --outputDir $folder `
               --icon crates\app\icon\icon.ico `
               --shortcuts StartMenuRoot --delta None --noPortable --skip-updates
@@ -151,5 +151,5 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "$TAG is already released."
           else
-            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "meritax ${TAG#v}" --generate-notes
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Meritax ${TAG#v}" --generate-notes
           fi

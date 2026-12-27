@@ -73,7 +73,7 @@ export component BankImport inherits Card {
             alignment: start;
             ChoiceField {
                 width: 320px;
-                label: "Rekening in meritax";
+                label: "Rekening in Meritax";
                 model: BankData.accounts;
                 index <=> BankData.account;
                 selected => { BankData.account-chosen(); }

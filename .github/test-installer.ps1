@@ -22,7 +22,7 @@ function Wait-Until([string] $What, [scriptblock] $Condition) {
 }
 
 function Get-Window {
-    Get-Process meritax -ErrorAction Ignore | Where-Object MainWindowTitle -eq 'meritax' | Select-Object -First 1
+    Get-Process meritax -ErrorAction Ignore | Where-Object MainWindowTitle -ceq 'Meritax' | Select-Object -First 1
 }
 
 # The control with this name that supports the pattern.

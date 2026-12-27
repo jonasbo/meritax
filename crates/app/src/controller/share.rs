@@ -8,10 +8,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
-use meritax_store::{fingerprint, new_share_code, read_share_code};
+use meritax_store::{Store, StoreError, fingerprint, new_share_code, read_share_code};
 use slint::ComponentHandle;
 
-use super::{Controller, State};
+use super::{Controller, State, automatic};
 use crate::{MainWindow, ShareData, errors, platform};
 
 const FILE: &str = "share.file";
@@ -31,21 +31,50 @@ pub(super) struct Received {
     asked: bool,
 }
 
+/// The file and code, if sharing is on.
+pub(super) fn sharing(store: &Store) -> Option<(String, String)> {
+    // a failure to read shows up elsewhere
+    let saved = |key| {
+        let value = store.setting(key).ok().flatten();
+        value.filter(|v| !v.is_empty())
+    };
+    Some((saved(FILE)?, saved(CODE)?))
+}
+
+fn save_sharing(store: &mut Store, file: &str, code: &str, known: &str) -> Result<(), StoreError> {
+    [(FILE, file), (CODE, code), (KNOWN, known)]
+        .into_iter()
+        .try_for_each(|(key, value)| store.save_setting(key, value))
+}
+
+/// Stores the content of a shared file: that of `link`, a file and its code, or of the one that
+/// was already linked. Returns whether the data changed.
+pub(super) fn take_over(
+    store: &mut Store,
+    link: Option<(String, String)>,
+    content: &[u8],
+) -> Result<bool, StoreError> {
+    let is_new = link.is_some();
+    let Some((file, code)) = link.or_else(|| sharing(store)) else {
+        return Ok(false);
+    };
+    let print = fingerprint(content);
+    if !is_new && store.setting(KNOWN)?.as_deref() == Some(print.as_str()) {
+        return Ok(false);
+    }
+    store.receive(content, &code)?;
+    save_sharing(store, &file, &code, &print)?;
+    automatic::ask_again(store)?;
+    Ok(true)
+}
+
 impl State {
-    /// The file and code, if sharing is on.
     fn sharing(&self) -> Option<(String, String)> {
-        // a failure to read shows up elsewhere
-        let saved = |key| {
-            let value = self.store.setting(key).ok().flatten();
-            value.filter(|v| !v.is_empty())
-        };
-        Some((saved(FILE)?, saved(CODE)?))
+        sharing(&self.store)
     }
 
     fn save_sharing(&mut self, file: &str, code: &str, known: &str) -> Result<(), String> {
-        [(FILE, file), (CODE, code), (KNOWN, known)]
-            .into_iter()
-            .try_for_each(|(key, value)| self.store.save_setting(key, value))
+        save_sharing(&mut self.store, file, code, known)
             .map_err(|e| errors::store(&e, &self.data.portfolio))
     }
 
@@ -110,7 +139,7 @@ impl Controller {
         let picked = platform::save_file(
             ui.window(),
             "Kies een map die ook je telefoon ziet, zoals OneDrive of Google Drive",
-            ("meritax", &["mtx"]),
+            ("Meritax", &["mtx"]),
             FILE_NAME,
             cloud_folder().as_deref(),
         );
@@ -238,7 +267,7 @@ impl Controller {
             return;
         };
         let asked = received.asked;
-        let changed = match self.take_over(received) {
+        let changed = match self.store_received(received) {
             Ok(changed) => {
                 set_status(&ui, Ok(String::new()));
                 changed
@@ -249,44 +278,38 @@ impl Controller {
             }
         };
         if changed {
-            self.restore_deposit(&ui);
-            self.restore_outlook(&ui);
-            self.show_share(&ui);
-            self.reload();
+            self.take_new_data();
         }
         let ready = {
             let state = self.state();
             state.online && !state.data.empty
         };
-        if ready && (asked || changed || self.prices_due(&ui)) {
+        if ready && asked {
             self.refresh_prices();
+        } else if ready {
+            self.refresh_if_due();
         }
     }
 
+    /// Shows everything again after the store got other data.
+    pub(super) fn take_new_data(&self) {
+        let Some(ui) = self.window() else { return };
+        self.restore_deposit(&ui);
+        self.restore_outlook(&ui);
+        self.show_share(&ui);
+        self.reload();
+    }
+
     /// Stores what was read. Returns whether the data changed.
-    fn take_over(&self, received: Received) -> Result<bool, String> {
-        let state = &mut *self.state();
+    fn store_received(&self, received: Received) -> Result<bool, String> {
         let content = received.content.map_err(|e| {
             format!("Het gedeelde bestand is niet te lezen, dus je ziet de vorige versie. ({e})")
         })?;
         let Some(content) = content else {
             return Ok(false);
         };
-        let is_new = received.link.is_some();
-        let Some((file, code)) = received.link.or_else(|| state.sharing()) else {
-            return Ok(false);
-        };
-        let print = fingerprint(&content);
-        let known = state.store.setting(KNOWN).ok().flatten();
-        if !is_new && known.as_deref() == Some(print.as_str()) {
-            return Ok(false);
-        }
-        state
-            .store
-            .receive(&content, &code)
-            .map_err(|e| errors::store(&e, &Default::default()))?;
-        state.save_sharing(&file, &code, &print)?;
-        Ok(true)
+        take_over(&mut self.state().store, received.link, &content)
+            .map_err(|e| errors::store(&e, &Default::default()))
     }
 
     pub(super) fn bind_share(self: &Rc<Self>, ui: &MainWindow) {

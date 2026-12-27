@@ -3,12 +3,16 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use jni::objects::{JByteArray, JObject, JString, JValue};
 use jni::refs::Global;
+use jni::strings::JNIStr;
 use jni::{Env, JavaVM, jni_sig, jni_str};
 use slint::android::AndroidApp;
+use slint::android::android_activity::{MainEvent, PollEvent};
 
 use super::FileKind;
 
@@ -49,6 +53,7 @@ fn call<T>(f: impl FnOnce(&mut Env, &JObject<'static>) -> jni::errors::Result<T>
 
 /// Shows the system's file chooser and waits for the answer. Not for the thread of the window.
 pub fn pick_shared_file() -> io::Result<Option<String>> {
+    *choosing() = Some(Instant::now());
     call(|env, activity| {
         let sig = jni_sig!("()Ljava/lang/String;");
         let uri = env
@@ -78,6 +83,97 @@ pub fn read_shared_file(uri: &str) -> io::Result<Vec<u8>> {
         Ok(Some(env.convert_byte_array(&bytes)?))
     })?;
     bytes.ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+/// Shows the data as it is now in the widget, if there is one.
+pub fn update_widget() {
+    // without the activity there is nobody looking, and the widget updates itself
+    let _ = call(|env, activity| {
+        env.call_method(activity, jni_str!("updateWidget"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
+static IN_USE: AtomicBool = AtomicBool::new(false);
+type Listener = Box<dyn Fn(bool) + Send + Sync>;
+static VISIBILITY: OnceLock<Listener> = OnceLock::new();
+
+/// Since when the user is choosing a file on the system's screen.
+static CHOOSING: Mutex<Option<Instant>> = Mutex::new(None);
+/// Longer than this counts as having left the app.
+const LONGEST_CHOICE: Duration = Duration::from_secs(3 * 60);
+
+/// Whether the user sees the app. In the background it does nothing by itself.
+pub fn in_use() -> bool {
+    IN_USE.load(Ordering::Relaxed)
+}
+
+/// Tells when the user comes back to the app or starts it, and when they leave it.
+pub fn on_visibility(changed: impl Fn(bool) + Send + Sync + 'static) {
+    let _ = VISIBILITY.set(Box::new(changed));
+}
+
+fn choosing() -> MutexGuard<'static, Option<Instant>> {
+    CHOOSING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Has to get every event of the activity.
+pub fn event(event: &PollEvent) {
+    let tell = |visible| {
+        if let Some(changed) = VISIBILITY.get() {
+            changed(visible);
+        }
+    };
+    match event {
+        PollEvent::Main(MainEvent::Resume { .. }) => {
+            IN_USE.store(true, Ordering::Relaxed);
+            let chose = choosing().take();
+            if chose.is_some_and(|since| since.elapsed() > LONGEST_CHOICE) {
+                tell(false);
+            }
+            tell(true);
+        }
+        PollEvent::Main(MainEvent::Pause) => IN_USE.store(false, Ordering::Relaxed),
+        // choosing a file is part of using the app
+        PollEvent::Main(MainEvent::Stop) if choosing().is_none() => tell(false),
+        _ => {}
+    }
+}
+
+fn ask(method: &JNIStr) -> bool {
+    call(|env, activity| env.call_method(activity, method, jni_sig!("()Z"), &[])?.z())
+        .unwrap_or(false)
+}
+
+/// Whether the phone has a screen lock.
+pub fn can_unlock() -> bool {
+    ask(jni_str!("canUnlock"))
+}
+
+/// Whether the question for a fingerprint appears over the app, which then stays visible.
+pub fn asks_on_top() -> bool {
+    AndroidApp::sdk_version() >= 30
+}
+
+/// Asks for a fingerprint, or what else unlocks the phone, and waits for the answer. Not for the
+/// thread of the window.
+pub fn unlock() -> bool {
+    ask(jni_str!("unlock"))
+}
+
+/// Whether the list of recent apps may show what is on the screen.
+pub fn hide_from_recents(hide: bool) {
+    // the app itself stays locked if this fails
+    let _ = call(|env, activity| {
+        let args = [JValue::Bool(hide)];
+        env.call_method(
+            activity,
+            jni_str!("hideFromRecents"),
+            jni_sig!("(Z)V"),
+            &args,
+        )?;
+        Ok(())
+    });
 }
 
 pub fn open_link(url: &str) -> io::Result<()> {

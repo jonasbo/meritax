@@ -1,5 +1,6 @@
 //! SQLite storage for meritax, plus the JSON import and price refresh around it.
 
+mod exchanges;
 mod import;
 mod num;
 mod old_file;
@@ -10,6 +11,7 @@ mod share;
 mod sql;
 mod store;
 
+pub use exchanges::next_change;
 pub use import::{ImportReport, PositionCheck, import_transacties};
 pub use prices::{Close, PriceError, PriceFailure, PriceRefresh, fetch_prices};
 pub use share::{Shared, fingerprint, new_share_code, read_share_code};
@@ -47,7 +49,7 @@ pub enum StoreError {
     NewerSchema(usize),
     #[error("the code does not fit the shared file, or the file is incomplete")]
     ShareCode,
-    #[error("this is not a file shared by meritax")]
+    #[error("this is not a file shared by Meritax")]
     NotShared,
     #[error("{0}")]
     Invalid(String),

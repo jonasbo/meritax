@@ -19,7 +19,7 @@ export component SettingsCard inherits Card {
         padding: 16px;
         spacing: 12px;
         CheckBox {
-            text: "koersen automatisch bijwerken, bij het starten en daarna om de zoveel minuten";
+            text: "koersen automatisch bijwerken zolang de beurzen open zijn, om de zoveel minuten";
             checked <=> SettingsData.automatic;
             toggled => { SettingsData.refresh-edited(); }
         }
@@ -39,7 +39,7 @@ export component SettingsCard inherits Card {
             toggled => { SettingsData.startup-edited(); }
         }
         if SettingsData.tray: Muted {
-            text: "Minimaliseren laat meritax verder werken in het systeemvak; sluiten stopt het. Het pictogram in het systeemvak toont het dagresultaat in procent. Zie je het niet, dan staat het achter het pijltje naast de klok; sleep het naar de taakbalk om het altijd te zien.";
+            text: "Minimaliseren laat Meritax verder werken in het systeemvak; sluiten stopt het. Het pictogram in het systeemvak toont het dagresultaat in procent. Zie je het niet, dan staat het achter het pijltje naast de klok; sleep het naar de taakbalk om het altijd te zien.";
             wrap: word-wrap;
         }
         if SettingsData.error != "": ErrorText { text: SettingsData.error; }
@@ -54,12 +54,12 @@ export component Tray inherits SystemTrayIcon {
     callback refresh-prices();
     callback quit();
     icon: has-result ? result : @image-url("../icon/icon-small.svg");
-    title: "meritax";
+    title: "Meritax";
     tooltip: hint;
     clicked => { root.open(); }
     Menu {
         MenuItem {
-            title: "meritax openen";
+            title: "Meritax openen";
             activated => { root.open(); }
         }
         MenuItem {

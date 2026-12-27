@@ -384,6 +384,13 @@ impl Store {
         Ok(())
     }
 
+    /// A number that changes when another connection to this database writes to it.
+    pub fn data_version(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .pragma_query_value(None, "data_version", |r| r.get(0))?)
+    }
+
     /// Something typed on a screen, to show it again next time.
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
         let values = query(

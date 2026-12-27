@@ -1,0 +1,46 @@
+import { Button, Label } from "widgets.slint";
+
+export global LockData {
+    // everything is hidden until the phone knows its user
+    in-out property <bool> locked;
+    in-out property <bool> on: true;
+    // whether the phone has a screen lock to ask for
+    in-out property <bool> available;
+    callback edited();
+    callback unlock();
+    // the phone answered whether this is its user
+    callback answered(bool);
+    callback left();
+}
+
+export component LockPage inherits FocusScope {
+    // takes the keyboard away from what is hidden
+    init => { self.focus(); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("../icon/icon.svg");
+                width: 72px;
+                height: 72px;
+            }
+        }
+        Label {
+            text: "Meritax is vergrendeld";
+            font-size: 18px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+            Button {
+                text: "Ontgrendelen";
+                primary: true;
+                clicked => { LockData.unlock(); }
+            }
+        }
+    }
+}

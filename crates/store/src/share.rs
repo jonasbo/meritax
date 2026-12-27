@@ -24,7 +24,7 @@ const CODE_LENGTH: usize = 24;
 const HEADER: usize = 100;
 
 /// Settings that belong to one device: they are not shared, and an import keeps them.
-const DEVICE_SETTINGS: &str = "key LIKE 'share.%' OR key LIKE 'prices.%'";
+const DEVICE_SETTINGS: &str = "key LIKE 'share.%' OR key LIKE 'prices.%' OR key LIKE 'device.%'";
 
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
@@ -169,6 +169,7 @@ mod tests {
             .start_empty("An", "Rekening", "Voorbeeldbank")
             .unwrap();
         store.save_setting("share.code", "secret").unwrap();
+        store.save_setting("device.lock", "0").unwrap();
         store.save_setting("outlook.years", "20").unwrap();
         store
     }
@@ -187,6 +188,7 @@ mod tests {
         let setting = |key| phone.setting(key).unwrap();
         assert_eq!(setting("share.file").as_deref(), Some("content://x"));
         assert_eq!(setting("share.code"), None);
+        assert_eq!(setting("device.lock"), None);
         assert_eq!(setting("outlook.years").as_deref(), Some("20"));
     }
 

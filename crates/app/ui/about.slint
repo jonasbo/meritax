@@ -26,13 +26,13 @@ export global UpdateData {
 
 export component AboutScreen inherits Page {
     Card {
-        title: "Over meritax";
+        title: "Over Meritax";
         VerticalLayout {
             padding: 16px;
             spacing: 10px;
             Label { text: "Versie " + AboutData.version; }
             Label {
-                text: "meritax houdt je ETF-portefeuille bij en rekent de Belgische meerwaardebelasting uit.";
+                text: "Meritax houdt je ETF-portefeuille bij en rekent de Belgische meerwaardebelasting uit.";
                 wrap: word-wrap;
             }
             Label {
@@ -65,8 +65,8 @@ export component AboutScreen inherits Page {
                 text: !UpdateData.installed
                     ? "Deze versie is niet met het installatieprogramma geïnstalleerd en kan zichzelf niet bijwerken."
                     : UpdateData.version != ""
-                    ? "Versie " + UpdateData.version + " is beschikbaar. meritax sluit om bij te werken en start daarna opnieuw. Je database blijft staan."
-                    : "meritax zoekt bij het starten, en daarna elke dag, naar een nieuwe versie op GitHub.";
+                    ? "Versie " + UpdateData.version + " is beschikbaar. Meritax sluit om bij te werken en start daarna opnieuw. Je database blijft staan."
+                    : "Meritax zoekt bij het starten, en daarna elke dag, naar een nieuwe versie op GitHub.";
                 wrap: word-wrap;
             }
             if UpdateData.installed: HorizontalLayout {

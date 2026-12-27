@@ -10,6 +10,7 @@ import { OutlookData } from "outlook.slint";
 import { AboutData, UpdateData } from "about.slint";
 import { SettingsData } from "settings.slint";
 import { ShareData } from "share.slint";
+import { LockData } from "lock.slint";
 import { PhonePage, Section, Body, KpiGrid, DataList, LinkForm } from "phone-parts.slint";
 
 component MenuRow inherits Pressable {
@@ -366,7 +367,7 @@ export component SettingsPage inherits PhonePage {
         Body {
             Label {
                 text: ShareData.on
-                    ? "Deze telefoon leest het bestand dat meritax op je pc bijhoudt, bij het openen en daarna om de vijf minuten."
+                    ? "Deze telefoon leest het bestand dat Meritax op je pc bijhoudt, bij het openen en daarna om de vijf minuten."
                     : "Deze telefoon is niet gekoppeld. Je ziet de laatst opgehaalde portefeuille.";
                 wrap: word-wrap;
             }
@@ -375,6 +376,23 @@ export component SettingsPage inherits PhonePage {
             if ShareData.on: Button {
                 text: "Koppeling verbreken";
                 clicked => { ShareData.stop(); }
+            }
+        }
+    }
+    Section {
+        title: "Beveiliging";
+        Body {
+            CheckBox {
+                text: "vingerafdruk vragen bij het openen";
+                enabled: LockData.available;
+                checked <=> LockData.on;
+                toggled => { LockData.edited(); }
+            }
+            Muted {
+                text: LockData.available
+                    ? "Lukt je vingerafdruk niet, dan werkt de pincode of het patroon van je telefoon ook. De widget blijft zichtbaar."
+                    : "Stel eerst een schermvergrendeling in op je telefoon.";
+                wrap: word-wrap;
             }
         }
     }
@@ -399,10 +417,10 @@ export component SettingsPage inherits PhonePage {
 
 export component AboutPage inherits PhonePage {
     Section {
-        title: "meritax " + AboutData.version;
+        title: "Meritax " + AboutData.version;
         Body {
             Label {
-                text: "meritax houdt je ETF-portefeuille bij en rekent de Belgische meerwaardebelasting uit.";
+                text: "Meritax houdt je ETF-portefeuille bij en rekent de Belgische meerwaardebelasting uit.";
                 wrap: word-wrap;
             }
             Label {
@@ -418,7 +436,7 @@ export component AboutPage inherits PhonePage {
             Label {
                 text: UpdateData.version != ""
                     ? "Versie " + UpdateData.version + " is beschikbaar. Download het bestand dat eindigt op .apk en open het."
-                    : "meritax zoekt elke dag naar een nieuwe versie op GitHub.";
+                    : "Meritax zoekt elke dag naar een nieuwe versie op GitHub.";
                 wrap: word-wrap;
             }
             Button {

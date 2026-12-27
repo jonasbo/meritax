@@ -13,12 +13,13 @@ import { AboutScreen, AboutData, UpdateData } from "about.slint";
 import { AdminScreen, AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, SplitQuestion, YearForm } from "admin.slint";
 import { SettingsData, Tray } from "settings.slint";
 import { ShareData } from "share.slint";
+import { LockData, LockPage } from "lock.slint";
 import { AppData } from "app.slint";
 import { PhoneShell } from "phone.slint";
 import { Palette, AboutSlint } from "std-widgets.slint";
 
 export {
-    Ui, GrowthData, PortfolioData, StartData, TxData, FormData, TaxData, SimData, PlanData, AboutData, UpdateData,
+    Ui, LockData, GrowthData, PortfolioData, StartData, TxData, FormData, TaxData, SimData, PlanData, AboutData, UpdateData,
     AdminData, PersonForm, AccountForm, EtfForm, PriceForm, SplitForm, SplitQuestion, YearForm, MixData, OutlookData, BankData,
     SettingsData, Tray, ShareData, AppData
 }
@@ -71,7 +72,7 @@ component SideBar inherits Rectangle {
         spacing: 4px;
         alignment: start;
         Label {
-            text: "meritax";
+            text: "Meritax";
             font-size: root.compact ? 17px : 22px;
             font-weight: 700;
             horizontal-alignment: root.compact ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
@@ -219,7 +220,7 @@ component ConfirmDelete inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
-    title: "meritax";
+    title: "Meritax";
     icon: @image-url("../icon/icon-small.svg");
     preferred-width: 1600px;
     preferred-height: 900px;
@@ -264,17 +265,23 @@ export component MainWindow inherits Window {
         }
     }
     if root.phone: PhoneShell {
+        // hidden, so that it is still as it was after unlocking
+        visible: !LockData.locked;
         width: root.width;
         height: root.height;
         insets: root.safe-area-insets;
         keyboard: root.virtual-keyboard-size.height;
+    }
+    if LockData.locked: LockPage {
+        width: root.width;
+        height: root.height;
     }
     if AppData.confirm-text != "": ConfirmDelete { }
 }
 
 export component ErrorWindow inherits Window {
     in property <string> message;
-    title: "meritax";
+    title: "Meritax";
     icon: @image-url("../icon/icon-small.svg");
     preferred-width: 520px;
     preferred-height: 220px;
@@ -284,7 +291,7 @@ export component ErrorWindow inherits Window {
         spacing: 12px;
         alignment: start;
         Label {
-            text: "meritax kon niet starten";
+            text: "Meritax kon niet starten";
             font-size: 18px;
             font-weight: 700;
         }
