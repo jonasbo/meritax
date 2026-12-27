@@ -10,6 +10,7 @@ import { OutlookData } from "outlook.slint";
 import { AboutData, UpdateData } from "about.slint";
 import { SettingsData } from "settings.slint";
 import { ShareData } from "share.slint";
+import { LockData } from "lock.slint";
 import { PhonePage, Section, Body, KpiGrid, DataList, LinkForm } from "phone-parts.slint";
 
 component MenuRow inherits Pressable {
@@ -375,6 +376,23 @@ export component SettingsPage inherits PhonePage {
             if ShareData.on: Button {
                 text: "Koppeling verbreken";
                 clicked => { ShareData.stop(); }
+            }
+        }
+    }
+    Section {
+        title: "Beveiliging";
+        Body {
+            CheckBox {
+                text: "vingerafdruk vragen bij het openen";
+                enabled: LockData.available;
+                checked <=> LockData.on;
+                toggled => { LockData.edited(); }
+            }
+            Muted {
+                text: LockData.available
+                    ? "Lukt je vingerafdruk niet, dan werkt de pincode of het patroon van je telefoon ook. De widget blijft zichtbaar."
+                    : "Stel eerst een schermvergrendeling in op je telefoon.";
+                wrap: word-wrap;
             }
         }
     }

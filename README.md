@@ -39,13 +39,19 @@ The Android app shows what you enter on your PC. It has the dashboard, positions
 
 The PC writes the file again after every change. The phone reads it when the app opens, every five minutes while it is open, and when you tap the refresh button. It keeps its own copy, so it also works without a connection, and gets prices itself.
 
+The file is encrypted with XChaCha20-Poly1305. Its key comes from the random code of 24 digits, which only your two devices have, so the cloud service can't read your portfolio. "Stoppen en bestand verwijderen" ends the sharing; sharing again makes a new code.
+
+### The lock
+
+When you open the app or come back to it, it asks for your fingerprint, or else for the PIN, pattern or password of the phone. Android checks these; the app never sees them. The list of recent apps does not show your portfolio once you have left the app. The widget stays visible.
+
+The lock is on by default. You can turn it off under "Meer", "Instellingen". Without a screen lock on the phone there is nothing to ask for, so the app opens.
+
 ### The widget
 
 "Dagresultaat" in Android's list of widgets shows the day's result in percent and in euros, with the time of the prices, or their day if that is not today. It takes two cells and shrinks to one. Tap it to open the app.
 
 It reads the shared file and updates the prices at most every 15 minutes, only while the screen is on. After the phone was asleep, it catches up when you turn the screen on. It does nothing while the exchanges are closed, as described under [Prices](#prices).
-
-The file is encrypted with XChaCha20-Poly1305. Its key comes from the random code of 24 digits, which only your two devices have, so the cloud service can't read your portfolio. "Stoppen en bestand verwijderen" ends the sharing; sharing again makes a new code.
 
 ## Your data
 

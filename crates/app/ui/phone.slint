@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Label, Muted, Pressable, Ui } from "widgets.slint";
 import { PortfolioData } from "portfolio.slint";
 import { ShareData } from "share.slint";
+import { LockData } from "lock.slint";
 import { UpdateData } from "about.slint";
 import { WelcomePage, OverviewPage, PositionsPage, TransactionsPage, TaxPage } from "phone-tabs.slint";
 import { MorePage, SimulatePage, PlanPage, MixPage, OutlookPage, SettingsPage, AboutPage } from "phone-more.slint";
@@ -116,7 +117,14 @@ export component PhoneShell inherits FocusScope {
     property <int> screen: AppData.screen;
     property <bool> nested: screen >= 3 && screen != 10 && screen != 11;
 
+    property <bool> locked: LockData.locked;
+
+    // the back button only arrives with the focus, which goes when a field or the lock disappears
     init => { self.focus(); }
+    changed screen => { self.focus(); }
+    changed locked => {
+        if (!self.locked) { self.focus(); }
+    }
     key-pressed(event) => {
         if (event.text == Key.Back || event.text == Key.Escape) {
             if (PortfolioData.empty || root.screen == 0) {

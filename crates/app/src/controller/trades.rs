@@ -408,5 +408,6 @@ impl Controller {
         self.bind_bank(ui);
         self.bind_settings(ui);
         self.bind_share(ui);
+        self.bind_lock(ui);
     }
 }

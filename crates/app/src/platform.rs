@@ -73,7 +73,22 @@ mod desktop {
         true
     }
 
-    pub fn on_resume(_resumed: impl Fn() + Send + Sync + 'static) {}
+    pub fn on_visibility(_changed: impl Fn(bool) + Send + Sync + 'static) {}
+
+    /// Only the phone app has a lock.
+    pub fn can_unlock() -> bool {
+        false
+    }
+
+    pub fn asks_on_top() -> bool {
+        true
+    }
+
+    pub fn unlock() -> bool {
+        true
+    }
+
+    pub fn hide_from_recents(_hide: bool) {}
 
     pub fn read_shared_file(file: &str) -> io::Result<Vec<u8>> {
         std::fs::read(file)

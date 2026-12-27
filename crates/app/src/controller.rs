@@ -6,6 +6,7 @@ mod background;
 mod bank;
 mod charts;
 mod convert;
+mod lock;
 mod mix;
 mod outlook;
 mod plan;
@@ -74,6 +75,7 @@ struct State {
     forms: admin::Editing,
     import: Option<bank::Import>,
     schedule: background::Schedule,
+    lock: lock::Lock,
     /// The shared file being fetched, on the phone.
     receiving: Option<Receiver<share::Received>>,
 }
@@ -226,6 +228,7 @@ impl App {
                 forms: Default::default(),
                 import: None,
                 schedule: Default::default(),
+                lock: Default::default(),
                 receiving: None,
             }),
             tray: Default::default(),
@@ -236,6 +239,7 @@ impl App {
         controller.restore_settings(&window);
         controller.show_share(&window);
         controller.reload();
+        controller.restore_lock(&window);
         Ok(App { window, controller })
     }
 

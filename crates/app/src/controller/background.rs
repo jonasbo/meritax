@@ -9,7 +9,7 @@ use super::automatic::{self, AUTOMATIC, INTERVAL, parse_minutes};
 use super::{App, Controller};
 use crate::view::charts::{signed_eur, signed_percent};
 use crate::view::portfolio::{day_result, newest_quote};
-use crate::{AppData, MainWindow, SettingsData, Tray, badge, format, platform};
+use crate::{AppData, LockData, MainWindow, SettingsData, Tray, badge, format, platform};
 
 /// How often the phone looks at the shared file while it is open.
 const SHARED: Duration = Duration::from_secs(5 * 60);
@@ -110,6 +110,7 @@ impl Controller {
 
     /// On the phone, when the user comes back to the app.
     pub(super) fn resumed(&self) {
+        self.ask_after_absence();
         let changed = {
             let state = self.state();
             state.store.data_version().ok() != Some(state.version)
@@ -199,9 +200,15 @@ impl App {
         let tray = platform::TRAY.then(|| self.tray()).transpose()?;
         self.controller.state().online = true;
         let weak = ui.as_weak();
-        platform::on_resume(move || {
+        platform::on_visibility(move |visible| {
             // only fails once the window is gone
-            let _ = weak.upgrade_in_event_loop(|ui| ui.global::<AppData>().invoke_resumed());
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                if visible {
+                    ui.global::<AppData>().invoke_resumed();
+                } else {
+                    ui.global::<LockData>().invoke_left();
+                }
+            });
         });
         if !(hidden && platform::TRAY) {
             ui.show()?;
