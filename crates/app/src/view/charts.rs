@@ -93,6 +93,12 @@ pub fn signed_eur(value: Decimal) -> String {
     format!("€ {}{}", plus(value), format::number(value, 2, 2))
 }
 
+/// Without cents, for where there is little room.
+pub fn signed_whole_eur(value: Decimal) -> String {
+    let value = value.round();
+    format!("€ {}{}", plus(value), format::number(value, 0, 0))
+}
+
 /// A fraction such as 0.05 as `+5,00 %`.
 pub fn signed_percent(fraction: Decimal) -> String {
     let percent = fraction * Decimal::ONE_HUNDRED;
@@ -521,6 +527,12 @@ mod tests {
                 stale_eur: dec!(0),
             })
             .collect()
+    }
+
+    #[test]
+    fn whole_euros_are_rounded_and_signed() {
+        let amounts = [dec!(1251.80), dec!(-77.60), dec!(-0.30)].map(signed_whole_eur);
+        assert_eq!(amounts, ["€ +1.252", "€ -78", "€ 0"]);
     }
 
     #[test]
