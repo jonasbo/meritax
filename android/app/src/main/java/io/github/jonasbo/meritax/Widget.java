@@ -120,6 +120,9 @@ public class Widget extends AppWidgetProvider {
         views.setTextViewText(R.id.amount, glance[1]);
         int color = glance[2].equals("+") ? R.color.gain
                 : glance[2].equals("-") ? R.color.loss : R.color.text;
+        views.setImageViewResource(R.id.icon,
+                color == R.color.gain ? R.drawable.widget_up
+                        : color == R.color.loss ? R.drawable.widget_down : R.drawable.widget_flat);
         for (int text : new int[] {R.id.percent, R.id.amount}) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // follows along when the phone turns dark
