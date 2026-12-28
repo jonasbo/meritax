@@ -53,19 +53,42 @@ impl Check {
     }
 }
 
+/// A stored time, unless it is in the future: that comes from a clock that was wrong.
+fn time(store: &Store, key: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let at = DateTime::parse_from_rfc3339(&saved(store, key)?).ok()?;
+    Some(at.to_utc()).filter(|at| *at <= now)
+}
+
+/// Whether newer prices are due and not here yet: they are loading, or could not be had. Not if
+/// the user turned automatic updates off.
+pub(super) fn is_outdated(store: &Store, data: &Data, now: DateTime<Utc>) -> bool {
+    if !is_on(store) {
+        return false;
+    }
+    let checked = time(store, CHECKED, now);
+    let interval = TimeDelta::minutes(minutes(store).into());
+    if checked.is_some_and(|at| now < at + interval) {
+        return false;
+    }
+    // one that never had a price does not make the others old
+    data.portfolio
+        .instruments
+        .iter()
+        .filter(|i| data.quotes.iter().any(|q| q.instrument_id == i.id))
+        .filter_map(|i| i.ticker.as_deref())
+        .any(|ticker| checked.is_none_or(|at| next_change(ticker, at, now) <= now))
+}
+
 /// `None` if there is nothing to update or the user turned it off.
 pub(super) fn next_check(store: &Store, data: &Data, now: DateTime<Utc>) -> Option<Check> {
     if data.empty || !is_on(store) {
         return None;
     }
-    let time = |key| {
-        let at = DateTime::parse_from_rfc3339(&saved(store, key)?).ok()?;
-        // a time in the future comes from a clock that was wrong
-        Some(at.to_utc()).filter(|at| *at <= now)
-    };
-    let checked = time(CHECKED);
+    let checked = time(store, CHECKED, now);
     let interval = TimeDelta::minutes(minutes(store).into());
-    let ready = checked.max(time(ASKED)).map_or(now, |at| at + interval);
+    let ready = checked
+        .max(time(store, ASKED, now))
+        .map_or(now, |at| at + interval);
 
     let changes = |instrument: &Instrument| {
         let ticker = instrument.ticker.as_deref()?;
@@ -165,8 +188,11 @@ mod tests {
         asking(&mut store, friday).unwrap();
         save(&mut store, &PriceRefresh::default()).unwrap();
         assert_eq!(next(&store, &data, friday).at, at(15, 15, 15));
+        assert!(is_outdated(&store, &data, friday));
         store.save_setting(CHECKED, "2027-01-15T15:00:00Z").unwrap();
         assert_eq!(next(&store, &data, at(15, 15, 10)).at, at(15, 15, 15));
+        assert!(!is_outdated(&store, &data, at(15, 15, 10)));
+        assert!(is_outdated(&store, &data, at(15, 15, 15)));
 
         // the closing price is still to come, and then nothing until Monday
         let saturday = at(16, 12, 0);
@@ -174,6 +200,8 @@ mod tests {
         store.save_setting(CHECKED, "2027-01-16T12:00:00Z").unwrap();
         let sunday = at(17, 12, 0);
         assert_eq!(next(&store, &data, sunday).at, at(18, 8, 0));
+        assert!(!is_outdated(&store, &data, sunday));
+        assert!(is_outdated(&store, &data, at(18, 8, 0)));
 
         // a new ETF has no price yet
         let new = data.quotes.pop().unwrap().instrument_id;
@@ -181,8 +209,10 @@ mod tests {
         assert!(check.is_due(sunday));
         assert_eq!(check.instruments.len(), 1);
         assert_eq!(check.instruments[0].id, new);
+        assert!(!is_outdated(&store, &data, sunday));
 
         store.save_setting(AUTOMATIC, "0").unwrap();
         assert!(next_check(&store, &data, sunday).is_none());
+        assert!(!is_outdated(&store, &data, at(18, 8, 0)));
     }
 }

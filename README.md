@@ -7,7 +7,7 @@ It is a calculation aid, not tax advice.
 ## What it does
 
 - Shows a dashboard with the portfolio's growth, return, monthly results, regions, countries and costs.
-- Lists positions with their unrealised gains, and how much gain is still free of tax this year.
+- Lists positions with their gain of the day, the last months, this year or in total, and how much gain is still free of tax this year.
 - Calculates gains with the oldest units sold first, per securities account, and leaves fees out.
 - Follows share splits, so units and prices from before a split stay as you entered them.
 - Values units bought before 2026 at the closing price of 31 December 2025, or at a higher average purchase price for sales until the end of 2030.
@@ -49,7 +49,7 @@ The lock is on by default. You can turn it off under "Meer", "Instellingen". Wit
 
 ### The widget
 
-"Dagresultaat" in Android's list of widgets shows the day's result in percent and in whole euros, side by side. It takes two cells. Tap it to open the app.
+"Dagresultaat" in Android's list of widgets shows the day's result in percent and in whole euros, side by side. While newer prices load, or if they could not be loaded, it shows dashes instead of the old figures. It takes two cells. Tap it to open the app.
 
 It reads the shared file and updates the prices at most every 15 minutes, only while the screen is on. After the phone was asleep, it catches up when you turn the screen on. It does nothing while the exchanges are closed, as described under [Prices](#prices).
 
@@ -84,6 +84,12 @@ Number 101 of circular 2026/C/74 says that you choose when to take gains, and th
 ## The growth chart
 
 The value of each day is the units held times that day's closing price. Without a price from the last week, the last known one is used and the line is dashed. The return is time-weighted, so money added or taken out does not count as gain. Units without a purchase date are counted from 31 December 2025.
+
+## Gains per position
+
+Above the positions you choose the period: the day of the newest prices, one, three or six months, this year, one year, or the total. The app remembers it on each device.
+
+For a period, the result is the change in value without the money you added or took out, and the percentage is time-weighted, as in the growth chart. A position you bought within the period counts from its purchase, and units you sold count until their sale. The total is the gain for the tax on the units you still hold. Without a quote there is a dash, and "geschat" means that some days had no recent price.
 
 ## Prices
 

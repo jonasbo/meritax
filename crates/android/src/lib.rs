@@ -54,6 +54,7 @@ extern "system" fn Java_io_github_jonasbo_meritax_Portfolio_glance<'a>(
         let database = PathBuf::from(database.try_to_string(env)?);
         let glance = widget::glance(&database).map_err(Error::Portfolio)?;
         let sign = match glance.tone {
+            _ if glance.outdated => "?",
             Tone::Positive => "+",
             Tone::Negative => "-",
             _ => "",

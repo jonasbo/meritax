@@ -18,6 +18,8 @@ pub struct Glance {
     pub percent: String,
     pub amount: String,
     pub tone: Tone,
+    /// Newer prices are due, so this shows dashes instead of old figures.
+    pub outdated: bool,
     /// Seconds until prices can be updated: 0 when it is time, `None` if never.
     pub wait: Option<u64>,
 }
@@ -32,6 +34,8 @@ fn open(path: &Path) -> Result<(Store, Data), String> {
 fn show(store: &Store, data: &Data, now: DateTime<Utc>) -> Glance {
     let newest = newest_quote(&data.quotes);
     let result = day_result(&data.days, newest.map(|at| at.date_naive()));
+    let outdated = result.is_some() && automatic::is_outdated(store, data, now);
+    let result = result.filter(|_| !outdated);
     let check = automatic::next_check(store, data, now);
     Glance {
         percent: result
@@ -39,10 +43,12 @@ fn show(store: &Store, data: &Data, now: DateTime<Utc>) -> Glance {
             .map_or(DASH.into(), |day| signed_percent(day.fraction)),
         amount: match &result {
             Some(day) => signed_whole_eur(day.gain_eur),
+            None if outdated => DASH.into(),
             None if data.empty => "niet gekoppeld".into(),
             None => "geen koersen".into(),
         },
         tone: result.map_or(Tone::Normal, |day| Tone::of(day.gain_eur)),
+        outdated,
         wait: check.map(|check| {
             let wait = (check.at - now).num_milliseconds().max(0) as u64;
             wait.div_ceil(1000)

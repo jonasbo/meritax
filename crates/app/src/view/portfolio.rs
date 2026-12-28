@@ -415,7 +415,7 @@ pub const COLUMNS: [Column; 11] = [
     number_column("TER", 70.0).sortable(),
 ];
 
-fn sort_key(h: &Holding, column: usize) -> Option<Key> {
+fn sort_key(h: &Holding, gain: Option<&Gain>, column: usize) -> Option<Key> {
     let number = |v: Option<Decimal>| v.map(Key::Number);
     match column {
         0 => Some(Key::Text(h.name().to_lowercase())),
@@ -423,7 +423,7 @@ fn sort_key(h: &Holding, column: usize) -> Option<Key> {
         3 => number(h.cost.purchase_cost_eur),
         5 => number(h.cost.tax_cost_eur),
         7 | 8 => number(h.value),
-        9 => number(h.gain()),
+        9 => number(gain.map(|g| g.eur)),
         10 => number(h.ter()),
         _ => None,
     }
@@ -448,19 +448,99 @@ fn price_cell(h: &Holding) -> Cell {
         .note(format!("{source} · {}", format::date_time(quote.at)))
 }
 
-fn gain_cell(h: &Holding) -> Cell {
-    let Some(gain) = h.gain() else {
+/// The periods for the gain of a position. All but the first and last are those of the growth
+/// chart, in the same order.
+pub const GAIN_PERIODS: [&str; 7] = ["Dag", "1M", "3M", "6M", "Dit jaar", "1J", "Totaal"];
+
+/// "Totaal" in `GAIN_PERIODS`: the gain for the tax.
+pub const SINCE_PURCHASE: usize = 6;
+
+/// The titles of the gain column per period.
+const GAIN_TITLES: [&str; 7] = [
+    "Resultaat dag",
+    "Resultaat 1M",
+    "Resultaat 3M",
+    "Resultaat 6M",
+    "Resultaat dit jaar",
+    "Resultaat 1J",
+    "Meerwaarde fiscaal",
+];
+
+/// What a position gained.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gain {
+    pub eur: Decimal,
+    /// 0.01 is one percent.
+    pub fraction: Option<Decimal>,
+    pub estimated: bool,
+}
+
+/// Where the gain of a position in the chosen period comes from.
+pub struct Gains<'a> {
+    /// Index in `GAIN_PERIODS`.
+    pub period: usize,
+    pub days: &'a PositionDays,
+    /// The day of the newest quote.
+    pub priced: Option<NaiveDate>,
+}
+
+impl Gains<'_> {
+    fn of(&self, h: &Holding) -> Option<Gain> {
+        if self.period >= SINCE_PURCHASE {
+            let eur = h.gain()?;
+            return Some(Gain {
+                eur,
+                fraction: eur.checked_div(h.cost.tax_cost_eur?),
+                estimated: false,
+            });
+        }
+        // without a quote, the last trade would stand in for the price
+        h.value?;
+        let days = self.days.get(&(h.cost.account_id, h.cost.instrument_id))?;
+        let Some(period) = self.period.checked_sub(1) else {
+            let day = day_result(days, self.priced)?;
+            return Some(Gain {
+                eur: day.gain_eur,
+                fraction: Some(day.fraction),
+                estimated: day.estimated,
+            });
+        };
+        let days = in_period(days, period);
+        let result = performance(days);
+        Some(Gain {
+            eur: result.gain_eur,
+            fraction: Some(*result.returns.last()?),
+            estimated: days.iter().any(|d| d.estimated),
+        })
+    }
+
+    /// Explains the figures. `days` is the series of the whole portfolio.
+    pub fn note(&self, days: &[DayValue]) -> String {
+        let date = match self.period.checked_sub(1) {
+            _ if self.period >= SINCE_PURCHASE => {
+                return "meerwaarde tegenover de fiscale aanschafwaarde".into();
+            }
+            None => self.priced.map(|d| format!("op {}", format::date(d))),
+            Some(period) => in_period(days, period)
+                .first()
+                .map(|d| format!("sinds {} of sinds de aankoop", format::date(d.date))),
+        };
+        date.map_or_else(String::new, |date| {
+            format!("resultaat {date}, zonder stortingen")
+        })
+    }
+}
+
+fn gain_cell(gain: Option<&Gain>) -> Cell {
+    let Some(gain) = gain else {
         return Cell::muted(DASH);
     };
-    let cell = Cell::new(format::eur(gain)).tone(Tone::of(gain));
-    match h
-        .cost
-        .tax_cost_eur
-        .and_then(|c| (gain * Decimal::ONE_HUNDRED).checked_div(c))
-    {
-        Some(pct) => cell.note(format::percent(pct, 2)),
-        None => cell,
-    }
+    let percent = gain.fraction.map(signed_percent);
+    let guess = gain.estimated.then(|| "geschat".to_string());
+    let note: Vec<String> = percent.into_iter().chain(guess).collect();
+    Cell::new(signed_eur(gain.eur))
+        .tone(Tone::of(gain.eur))
+        .note(note.join(" · "))
 }
 
 /// The 2025 close per unit of today, so that it compares with the current price.
@@ -477,7 +557,13 @@ fn close_cell(portfolio: &Portfolio, h: &Holding) -> Cell {
     }
 }
 
-fn position_row(portfolio: &Portfolio, h: &Holding, total: Decimal, entries: &[Entry]) -> Row {
+fn position_row(
+    portfolio: &Portfolio,
+    h: &Holding,
+    gain: Option<&Gain>,
+    total: Decimal,
+    entries: &[Entry],
+) -> Row {
     let cost = h.cost;
     let detail = h.instrument.map_or_else(String::new, |i| {
         let account = account_name(portfolio, cost.account_id);
@@ -508,7 +594,7 @@ fn position_row(portfolio: &Portfolio, h: &Holding, total: Decimal, entries: &[E
             price_cell(h),
             Cell::new(format::eur_or_dash(h.value)),
             Cell::new(weight.map_or_else(|| DASH.into(), |w| format::percent(w, 2))),
-            gain_cell(h),
+            gain_cell(gain),
             Cell::new(
                 h.ter()
                     .map_or_else(|| DASH.into(), |t| format::percent(t, 2)),
@@ -528,11 +614,19 @@ pub fn position_table(
     portfolio: &Portfolio,
     holdings: &[Holding],
     entries: &[Entry],
+    gains: &Gains,
     sort: Sort,
 ) -> Table {
     let totals = totals(holdings);
-    let mut sorted: Vec<&Holding> = holdings.iter().collect();
-    sort_by_key(&mut sorted, sort.ascending, |h| sort_key(h, sort.column));
+    let mut sorted: Vec<(&Holding, Option<Gain>)> =
+        holdings.iter().map(|h| (h, gains.of(h))).collect();
+    sort_by_key(&mut sorted, sort.ascending, |(h, gain)| {
+        sort_key(h, gain.as_ref(), sort.column)
+    });
+    let mut columns = COLUMNS.to_vec();
+    if let Some(title) = GAIN_TITLES.get(gains.period) {
+        columns[9].title = title;
+    }
 
     let mut footer = vec![Cell::default(); COLUMNS.len()];
     footer[0] = Cell::new("Totaal");
@@ -544,17 +638,32 @@ pub fn position_table(
             .clone()
             .note(format!("{} zonder koers", totals.without_quote));
     }
-    footer[9] = Cell::new(format::eur(totals.latent)).tone(Tone::of(totals.latent));
+    let known: Vec<Decimal> = sorted
+        .iter()
+        .filter_map(|(_, gain)| Some(gain.as_ref()?.eur))
+        .collect();
+    let gained: Decimal = known.iter().sum();
+    footer[9] = if known.is_empty() {
+        Cell::muted(DASH)
+    } else {
+        Cell::new(signed_eur(gained)).tone(Tone::of(gained))
+    };
+    let missing = sorted.len() - known.len();
+    if missing > 0 && !known.is_empty() {
+        footer[9] = footer[9]
+            .clone()
+            .note(format!("{missing} niet meegerekend"));
+    }
     footer[10] = Cell::new(
         totals
             .ter
             .map_or_else(|| DASH.into(), |t| format::percent(t, 3)),
     );
     Table {
-        columns: COLUMNS.to_vec(),
+        columns,
         rows: sorted
             .iter()
-            .map(|h| position_row(portfolio, h, totals.value, entries))
+            .map(|(h, gain)| position_row(portfolio, h, gain.as_ref(), totals.value, entries))
             .collect(),
         totals: if holdings.is_empty() {
             Vec::new()
@@ -634,12 +743,64 @@ mod tests {
             column: 7,
             ascending: true,
         };
-        let table = position_table(&portfolio, &holdings, &entries, by_value);
+        let gains = Gains {
+            period: SINCE_PURCHASE,
+            days: &PositionDays::new(),
+            priced: None,
+        };
+        let table = position_table(&portfolio, &holdings, &entries, &gains, by_value);
         // no value sorts last, even ascending
         assert_eq!(table.rows[1].cells[7].text, DASH);
         assert_eq!(table.rows[0].cells[7].text, "€ 1.320,00");
         assert_eq!(table.rows[0].cells[8].text, "100,00 %");
         assert_eq!(table.rows[0].details.len(), 3);
+        assert_eq!(table.totals[9].text, "€ +170,00");
         assert_eq!(table.totals[9].tone, Tone::Positive);
+    }
+
+    #[test]
+    fn the_gain_follows_the_chosen_period() {
+        let (portfolio, report) = fixtures::data();
+        let quotes = fixtures::quotes();
+        let holdings = holdings(&portfolio, &report, &quotes);
+        let entries = transactions::entries(&portfolio, &report);
+        let today = fixtures::day(2026, 12, 28);
+        let close = |m, d, price| (fixtures::day(2026, m, d), price);
+        let closes = [
+            close(6, 26, dec!(112)),
+            close(11, 28, dec!(125)),
+            close(12, 23, dec!(118)),
+            close(12, 27, dec!(119)),
+            close(12, 28, dec!(120)),
+        ];
+        let prices = Prices::from([(1, closes.into())]);
+        let days = position_growth(&portfolio, &prices, today).unwrap();
+        let shown = |period| {
+            let gains = Gains {
+                period,
+                days: &days,
+                priced: Some(today),
+            };
+            let sort = Sort {
+                column: 9,
+                ascending: false,
+            };
+            position_table(&portfolio, &holdings, &entries, &gains, sort)
+        };
+        let day = shown(0);
+        assert_eq!(day.columns[9].title, "Resultaat dag");
+        assert_eq!(day.rows[0].cells[9].text, "€ +11,00");
+        assert_eq!(day.rows[0].cells[9].sub, "+0,84 %");
+        assert_eq!(day.totals[9].text, "€ +11,00");
+        assert_eq!(day.totals[9].sub, "1 niet meegerekend");
+        // no quote, so no gain
+        assert_eq!(day.rows[1].cells[9].text, DASH);
+        let month = shown(1);
+        assert_eq!(month.rows[0].cells[9].text, "€ -55,00");
+        assert_eq!(month.rows[0].cells[9].tone, Tone::Negative);
+        // value 1320 now and 1000 at the start, 550 bought and 440 sold in between
+        let year = shown(4);
+        assert_eq!(year.rows[0].cells[9].text, "€ +210,00");
+        assert!(year.rows[0].cells[9].sub.ends_with("geschat"));
     }
 }

@@ -375,6 +375,8 @@ impl Controller {
 
         bind!(PortfolioData, on_sort, |c, i| c.sort_positions(index(i)));
         bind!(PortfolioData, on_toggle, |c, i| c.toggle_position(index(i)));
+        bind!(PortfolioData, on_choose_period, |c, i| c
+            .choose_gain_period(index(i)));
         bind!(GrowthData, on_changed, |c| c.growth_changed());
         self.bind_mix(ui);
         self.bind_outlook(ui);
