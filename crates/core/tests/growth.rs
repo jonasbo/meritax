@@ -106,3 +106,57 @@ fn a_portfolio_without_holdings_has_no_series() {
     assert!(days.is_empty());
     assert_eq!(performance(&days), Performance::default());
 }
+
+#[test]
+fn a_position_counts_from_its_purchase() {
+    let mut book = Book::new();
+    book.buy("2026-03-02", dec!(10), dec!(100));
+    book.buy("2026-03-04", dec!(10), dec!(105));
+    let known = prices(&[
+        (FUND, "2026-03-02", dec!(102)),
+        (FUND, "2026-03-04", dec!(110)),
+    ]);
+    let positions = position_growth(&book.0, &known, date("2026-03-04")).unwrap();
+    assert_eq!(positions.len(), 1);
+    let days = positions.values().next().unwrap();
+    assert_eq!(days[0].date, date("2026-03-01"));
+    assert_eq!(days[0].value_eur, dec!(0));
+    // on the day of the first purchase: 1020 for 1000
+    let first = performance(&days[..2]);
+    assert_eq!(first.gain_eur, dec!(20));
+    assert_eq!(first.returns[1], dec!(0.02));
+    // worth 2200, paid 2050
+    assert_eq!(performance(days).gain_eur, dec!(150));
+}
+
+#[test]
+fn positions_add_up_to_the_portfolio() {
+    let mut book = Book::new();
+    book.opening(dec!(10), Some(dec!(80)));
+    book.buy("2026-01-05", dec!(5), dec!(90));
+    // the same fund on another account, bought and partly sold
+    let mut other = book.0.trades[0].clone();
+    other.id += 100;
+    other.account_id += 1;
+    let mut sale = other.clone();
+    sale.id += 1;
+    sale.side = Side::Sell;
+    sale.quantity = dec!(2);
+    sale.trade_date = date("2026-01-07");
+    book.0.trades.extend([other, sale]);
+    let known = prices(&[
+        (FUND, "2026-01-05", dec!(95)),
+        (FUND, "2026-01-08", dec!(97)),
+    ]);
+    let until = date("2026-01-08");
+    let whole = growth(&book.0, &known, until).unwrap();
+    let positions = position_growth(&book.0, &known, until).unwrap();
+    assert_eq!(positions.len(), 2);
+    for day in &whole {
+        let values = positions.values().flatten().filter(|d| d.date == day.date);
+        let (value, flow) = values.fold((dec!(0), dec!(0)), |(value, flow), d| {
+            (value + d.value_eur, flow + d.flow_eur)
+        });
+        assert_eq!((value, flow), (day.value_eur, day.flow_eur), "{}", day.date);
+    }
+}

@@ -386,9 +386,28 @@ fn screens() -> Vec<(&'static str, Vec<Step>)> {
             })],
         ),
         (
+            "posities-dag",
+            vec![step(|w| {
+                let data = w.global::<PortfolioData>();
+                data.set_region_detail(false);
+                let growth = w.global::<GrowthData>();
+                growth.set_period(0);
+                growth.invoke_changed();
+                data.invoke_choose_period(1);
+                let gain = data.get_positions().totals.row_data(9);
+                check(
+                    "the positions add up to the growth of the month",
+                    gain.is_some_and(|gain| gain.text == growth.get_chart().gain),
+                );
+                growth.set_period(5);
+                growth.invoke_changed();
+                data.invoke_choose_period(0);
+            })],
+        ),
+        (
             "transacties",
             vec![step(|w| {
-                w.global::<PortfolioData>().set_region_detail(false);
+                w.global::<PortfolioData>().invoke_choose_period(6);
                 show(w, 1);
             })],
         ),
@@ -678,6 +697,16 @@ fn phone_screens() -> Vec<(&'static str, i32, Step)> {
     vec![
         ("overzicht", 0, nothing()),
         ("posities", 10, nothing()),
+        (
+            "posities-dag",
+            10,
+            step(|w| w.global::<PortfolioData>().invoke_choose_period(0)),
+        ),
+        (
+            "posities-1m",
+            10,
+            step(|w| w.global::<PortfolioData>().invoke_choose_period(1)),
+        ),
         ("transacties", 1, nothing()),
         ("belasting", 2, nothing()),
         ("meer", 11, nothing()),

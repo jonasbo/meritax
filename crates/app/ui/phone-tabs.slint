@@ -210,10 +210,20 @@ export component OverviewPage inherits PhonePage {
 export component PositionsPage inherits PhonePage {
     property <int> sorted: PortfolioData.positions.sort-column;
     HorizontalLayout {
+        for name[i] in PortfolioData.gain-periods: Segment {
+            pad: 2px;
+            horizontal-stretch: 1;
+            text: name;
+            label: "Resultaat " + name;
+            chosen: PortfolioData.gain-period == i;
+            clicked => { PortfolioData.choose-period(i); }
+        }
+    }
+    HorizontalLayout {
         spacing: 4px;
         for choice in [
             { column: 7, text: "Waarde" },
-            { column: 9, text: "Meerwaarde" },
+            { column: 9, text: "Resultaat" },
             { column: 0, text: "Naam" },
         ]: Segment {
             horizontal-stretch: 1;
@@ -230,12 +240,16 @@ export component PositionsPage inherits PhonePage {
             title: row.cells[0].text;
             subtitle: row.cells[1].text + " × " + row.cells[6].text;
             value: row.cells[7].text;
-            side: row.cells[9].text;
+            side: row.cells[9].text + (row.cells[9].sub != "" ? " · " + row.cells[9].sub : "");
             side-tone: row.cells[9].tone;
             last: i == PortfolioData.positions.rows.length - 1;
         }
     }
-    Muted { text: "Rechts: de waarde, met de fiscale meerwaarde eronder."; horizontal-alignment: center; }
+    if PortfolioData.gain-note != "": Muted {
+        text: "Onder de waarde: " + PortfolioData.gain-note + ".";
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
 }
 
 export component TransactionsPage inherits VerticalLayout {

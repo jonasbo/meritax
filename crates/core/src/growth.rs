@@ -1,6 +1,6 @@
 //! The portfolio's value day by day, from the trades and whatever prices are known.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Days, NaiveDate};
 use rust_decimal::Decimal;
@@ -8,7 +8,7 @@ use rust_decimal::Decimal;
 use crate::engine::{EngineError, invalid};
 use crate::splits::end_of_2025;
 use crate::valuation::value;
-use crate::{InstrumentId, Portfolio, Side};
+use crate::{AccountId, InstrumentId, Portfolio, Side};
 
 /// Closing prices in EUR per instrument, adjusted for every later split, as is usual for past
 /// prices.
@@ -44,6 +44,9 @@ impl DayValue {
     }
 }
 
+/// The daily series of every position, by account and instrument.
+pub type PositionDays = BTreeMap<(AccountId, InstrumentId), Vec<DayValue>>;
+
 /// The value at the end of every day, from the first known holding until `until`.
 ///
 /// Units without a purchase date were held at the end of 2025, so with those the series starts
@@ -54,7 +57,80 @@ pub fn growth(
     prices: &Prices,
     until: NaiveDate,
 ) -> Result<Vec<DayValue>, EngineError> {
-    let old_units = end_of_2025();
+    let prices = fill_in(portfolio, prices)?;
+    series(portfolio, &prices, until)
+}
+
+/// Like [`growth`], for every position that was ever held.
+///
+/// A position that started with a purchase begins with an empty day before it, so that
+/// [`performance`] also counts what it did on the day it was bought.
+pub fn position_growth(
+    portfolio: &Portfolio,
+    prices: &Prices,
+    until: NaiveDate,
+) -> Result<PositionDays, EngineError> {
+    let prices = fill_in(portfolio, prices)?;
+    let trades = portfolio.trades.iter();
+    let openings = portfolio.openings.iter();
+    let keys: BTreeSet<_> = trades
+        .map(|t| (t.account_id, t.instrument_id))
+        .chain(openings.map(|o| (o.account_id, o.instrument_id)))
+        .collect();
+    let mut positions = PositionDays::new();
+    for key in keys {
+        let (account_id, instrument_id) = key;
+        let mut position = Portfolio {
+            splits: portfolio.splits.clone(),
+            ..Portfolio::default()
+        };
+        let trades = portfolio.trades.iter();
+        position.trades = trades
+            .filter(|t| (t.account_id, t.instrument_id) == (account_id, instrument_id))
+            .cloned()
+            .collect();
+        let openings = portfolio.openings.iter();
+        position.openings = openings
+            .filter(|o| (o.account_id, o.instrument_id) == (account_id, instrument_id))
+            .cloned()
+            .collect();
+        let mut days = series(&position, &prices, until)?;
+        let before = days.first().and_then(|d| d.date.pred_opt());
+        if let Some(date) = before.filter(|_| position.openings.is_empty()) {
+            let empty = DayValue {
+                date,
+                value_eur: Decimal::ZERO,
+                invested_eur: Decimal::ZERO,
+                flow_eur: Decimal::ZERO,
+                estimated: false,
+                stale_eur: Decimal::ZERO,
+            };
+            days.insert(0, empty);
+        }
+        positions.insert(key, days);
+    }
+    Ok(positions)
+}
+
+/// `quantity` of day `date` in today's units, like the prices.
+fn units(
+    portfolio: &Portfolio,
+    instrument_id: InstrumentId,
+    date: NaiveDate,
+    quantity: Decimal,
+) -> Result<Decimal, EngineError> {
+    portfolio
+        .split_factor(instrument_id, date, None)
+        .units(quantity)
+        .ok_or_else(|| {
+            invalid(format!(
+                "a split leaves an impossible quantity of ETF {instrument_id}"
+            ))
+        })
+}
+
+/// `prices` with the 2025 close and the prices of trades on days that have none.
+fn fill_in(portfolio: &Portfolio, prices: &Prices) -> Result<Prices, EngineError> {
     let mut prices = prices.clone();
     for instrument in &portfolio.instruments {
         if let Some(close) = &instrument.close_2025 {
@@ -67,18 +143,24 @@ pub fn growth(
         }
     }
 
-    // All quantities are in today's units, like the prices.
-    let units = |instrument_id, date, quantity| {
-        portfolio
-            .split_factor(instrument_id, date, None)
-            .units(quantity)
-            .ok_or_else(|| {
-                invalid(format!(
-                    "a split leaves an impossible quantity of ETF {instrument_id}"
-                ))
-            })
-    };
+    for trade in &portfolio.trades {
+        let id = trade.instrument_id;
+        let quantity = units(portfolio, id, trade.trade_date, trade.quantity)?;
+        if let Some(price) = value(trade)?.eur.checked_div(quantity) {
+            let known = prices.entry(id).or_default();
+            known.entry(trade.trade_date).or_insert(price);
+        }
+    }
+    Ok(prices)
+}
 
+/// The daily series of `portfolio`, with filled in `prices`.
+fn series(
+    portfolio: &Portfolio,
+    prices: &Prices,
+    until: NaiveDate,
+) -> Result<Vec<DayValue>, EngineError> {
+    let old_units = end_of_2025();
     // Per day: units per instrument, and money in or out.
     let mut changes: BTreeMap<NaiveDate, Vec<Change>> = BTreeMap::new();
     for trade in &portfolio.trades {
@@ -87,11 +169,8 @@ pub fn growth(
             Side::Buy => Decimal::ONE,
             Side::Sell => -Decimal::ONE,
         };
-        let quantity = units(trade.instrument_id, trade.trade_date, trade.quantity)?;
-        if let Some(price) = valuation.eur.checked_div(quantity) {
-            let known = prices.entry(trade.instrument_id).or_default();
-            known.entry(trade.trade_date).or_insert(price);
-        }
+        let id = trade.instrument_id;
+        let quantity = units(portfolio, id, trade.trade_date, trade.quantity)?;
         changes.entry(trade.trade_date).or_default().push(Change {
             instrument_id: trade.instrument_id,
             quantity: sign * quantity,
@@ -105,7 +184,12 @@ pub fn growth(
         let Some((price, _)) = price_on(known, old_units) else {
             continue;
         };
-        let quantity = units(opening.instrument_id, old_units, opening.quantity)?;
+        let quantity = units(
+            portfolio,
+            opening.instrument_id,
+            old_units,
+            opening.quantity,
+        )?;
         changes.entry(old_units).or_default().push(Change {
             instrument_id: opening.instrument_id,
             quantity,

@@ -24,7 +24,10 @@ use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
 use chrono::{Datelike, Local, NaiveDate};
-use meritax_core::{DayValue, InstrumentId, Portfolio, Report, TradeId, calculate, growth};
+use meritax_core::{
+    DayValue, InstrumentId, Portfolio, PositionDays, Report, TradeId, calculate, growth,
+    position_growth,
+};
 use meritax_store::{Allocation, PriceRefresh, Quote, Store, StoredSplit, Target, default_path};
 use slint::ComponentHandle;
 
@@ -46,6 +49,8 @@ struct Data {
     skipped: Vec<InstrumentId>,
     /// The value per day until today.
     days: Vec<DayValue>,
+    /// The same per position.
+    position_days: PositionDays,
     empty: bool,
 }
 
@@ -179,6 +184,8 @@ impl Data {
         let prices = store.prices().map_err(message)?;
         self.days =
             growth(portfolio, &prices, today()).map_err(|e| errors::engine(&e, portfolio))?;
+        self.position_days = position_growth(portfolio, &prices, today())
+            .map_err(|e| errors::engine(&e, portfolio))?;
         Ok(())
     }
 }
@@ -236,6 +243,7 @@ impl App {
         controller.bind(&window);
         controller.restore_deposit(&window);
         controller.restore_outlook(&window);
+        controller.restore_gain_period(&window);
         controller.restore_settings(&window);
         controller.show_share(&window);
         controller.reload();

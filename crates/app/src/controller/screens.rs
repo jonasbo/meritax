@@ -10,6 +10,7 @@ use slint::{ComponentHandle, Model};
 
 use super::charts::show_growth;
 use super::{Controller, convert, today};
+use crate::view::portfolio::{GAIN_PERIODS, Gains, SINCE_PURCHASE};
 use crate::view::transactions::{Filter, Kind, entries, years};
 use crate::view::{self, Table, charts, import, portfolio, simulate, tax};
 use crate::{
@@ -19,27 +20,58 @@ use crate::{
 /// How many countries the dashboard lists.
 const COUNTRIES: usize = 8;
 
+/// The chosen period of the positions, by its name. Every device has its own.
+const GAIN_PERIOD: &str = "device.gain-period";
+
 const ALL_YEARS: &str = "Alle jaren";
 
 impl Controller {
+    /// Chooses the period of last time.
+    pub(super) fn restore_gain_period(&self, ui: &MainWindow) {
+        let saved = self.state().store.setting(GAIN_PERIOD).ok().flatten();
+        let index = GAIN_PERIODS
+            .iter()
+            .position(|p| Some(*p) == saved.as_deref());
+        let view = ui.global::<PortfolioData>();
+        view.set_gain_periods(convert::strings(GAIN_PERIODS.map(String::from)));
+        view.set_gain_period(index.unwrap_or(SINCE_PURCHASE) as i32);
+    }
+
+    pub(super) fn choose_gain_period(&self, period: usize) {
+        let Some(ui) = self.window() else { return };
+        ui.global::<PortfolioData>().set_gain_period(period as i32);
+        if let Some(name) = GAIN_PERIODS.get(period) {
+            // only a convenience for next time, so a failure to save is no reason to stop
+            let _ = self.state().store.save_setting(GAIN_PERIOD, name);
+        }
+        self.show_portfolio(&ui);
+    }
+
     pub(super) fn show_portfolio(&self, ui: &MainWindow) {
         let mut state = self.state();
         let sort = state.position_sort;
         let data = &state.data;
         let holdings = portfolio::holdings(&data.portfolio, &data.report, &data.quotes);
         let entries = entries(&data.portfolio, &data.report);
-        let positions = portfolio::position_table(&data.portfolio, &holdings, &entries, sort);
         let (regions, left_out) = portfolio::regions(&holdings, &data.allocations);
         let region_table = portfolio::region_table(&holdings, &data.allocations);
 
         let view = ui.global::<PortfolioData>();
+        let priced = portfolio::newest_quote(&data.quotes).map(|at| at.date_naive());
+        let gains = Gains {
+            period: usize::try_from(view.get_gain_period()).unwrap_or_default(),
+            days: &data.position_days,
+            priced,
+        };
+        let positions =
+            portfolio::position_table(&data.portfolio, &holdings, &entries, &gains, sort);
+        view.set_gain_note(gains.note(&data.days).into());
         view.set_empty(data.empty);
         let prices = portfolio::newest_quote(&data.quotes).map_or_else(
             || "Nog geen koersen".into(),
             |at| format!("Koersen van {}", format::date_time(at)),
         );
         view.set_subtitle(prices.into());
-        let priced = portfolio::newest_quote(&data.quotes).map(|at| at.date_naive());
         let totals = portfolio::totals(&holdings);
         let mut kpis = portfolio::kpis(&totals, holdings.len(), &data.days, priced);
         // without a report there is nothing to add up, and zeros would look like real figures

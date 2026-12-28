@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Label, Muted, Button, Card, Kpi, Page, TextField, ErrorText, ErrorBanner } from "widgets.slint";
 import { Table, TableData } from "table.slint";
-import { RegionBar, MonthBar, GrowthCard, RegionRing, CountryBars, MonthBars, AllowanceMeters } from "charts.slint";
+import { Segment, RegionBar, MonthBar, GrowthCard, RegionRing, CountryBars, MonthBars, AllowanceMeters } from "charts.slint";
 import { TaxData } from "tax.slint";
 
 export struct KpiData {
@@ -24,6 +24,10 @@ export global PortfolioData {
     in-out property <bool> region-detail;
     in-out property <TableData> positions;
     in-out property <int> position-count;
+    // the period that the gain of a position covers
+    in-out property <[string]> gain-periods;
+    in-out property <int> gain-period;
+    in-out property <string> gain-note;
     in-out property <string> price-failures;
     // first run
     in-out property <bool> empty;
@@ -35,6 +39,7 @@ export global PortfolioData {
     in-out property <[string]> needs-review;
     callback sort(int);
     callback toggle(int);
+    callback choose-period(int);
     callback import-file();
     callback close-import();
 }
@@ -219,6 +224,19 @@ component PositionsCard inherits Card {
     VerticalLayout {
         alignment: start;
         vertical-stretch: 1;
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 2px;
+            Muted { text: PortfolioData.gain-note; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
+            for name[i] in PortfolioData.gain-periods: Segment {
+                text: name;
+                label: "Resultaat " + name;
+                chosen: PortfolioData.gain-period == i;
+                clicked => { PortfolioData.choose-period(i); }
+            }
+        }
         Table {
             data: PortfolioData.positions;
             expandable: true;
