@@ -15,8 +15,8 @@ final class Portfolio {
     }
 
     /**
-     * The day's result as four texts: percent, amount, whether it is a gain ("+"), a loss ("-") or
-     * neither (""), and the seconds until prices can be updated, or "" if never.
+     * The day's result as four texts: percent, amount, whether it is a gain ("+"), a loss ("-"),
+     * waiting for newer prices ("?") or none of these (""), and the seconds until prices can be updated, or "" if never.
      */
     static native String[] glance(String database);
 

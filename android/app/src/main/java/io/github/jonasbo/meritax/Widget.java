@@ -30,16 +30,19 @@ public class Widget extends AppWidgetProvider {
     /** If an update never ends, for instance because the app is closed halfway. */
     private static final long RETRY = 15 * MINUTE;
 
+    /** The widgets show dashes until there are new prices. */
+    private static volatile boolean hidden;
+
     /** One thread, so that nothing is updated twice at the same time. */
     static final ExecutorService WORK = Executors.newSingleThreadExecutor();
 
     @Override
     public void onReceive(Context context, Intent intent) {
         if (CHECK.equals(intent.getAction())) {
-            if (inUse(context)) {
+            // when something else wakes the phone, old figures can already be hidden
+            if (inUse(context) || !hidden) {
                 work(context);
             } else {
-                // something else woke the phone up
                 setAlarm(context, MINUTE);
             }
         } else {
@@ -97,6 +100,7 @@ public class Widget extends AppWidgetProvider {
             return;
         }
         manager.updateAppWidget(ids, draw(context, glance));
+        hidden = glance[2].equals("?");
         if (glance[3].isEmpty()) {
             return;
         }
@@ -122,7 +126,9 @@ public class Widget extends AppWidgetProvider {
                 : glance[2].equals("-") ? R.color.loss : R.color.text;
         views.setImageViewResource(R.id.icon,
                 color == R.color.gain ? R.drawable.widget_up
-                        : color == R.color.loss ? R.drawable.widget_down : R.drawable.widget_flat);
+                        : color == R.color.loss ? R.drawable.widget_down
+                        : glance[2].equals("?") ? R.drawable.widget_waiting
+                        : R.drawable.widget_flat);
         for (int text : new int[] {R.id.percent, R.id.amount}) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // follows along when the phone turns dark

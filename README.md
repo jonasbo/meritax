@@ -49,7 +49,7 @@ The lock is on by default. You can turn it off under "Meer", "Instellingen". Wit
 
 ### The widget
 
-"Dagresultaat" in Android's list of widgets shows the day's result in percent and in whole euros, side by side. It takes two cells. Tap it to open the app.
+"Dagresultaat" in Android's list of widgets shows the day's result in percent and in whole euros, side by side. While newer prices load, or if they could not be loaded, it shows dashes instead of the old figures. It takes two cells. Tap it to open the app.
 
 It reads the shared file and updates the prices at most every 15 minutes, only while the screen is on. After the phone was asleep, it catches up when you turn the screen on. It does nothing while the exchanges are closed, as described under [Prices](#prices).
 
